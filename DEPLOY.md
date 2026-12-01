@@ -43,6 +43,8 @@ La migration `20261122_device_types_and_personal_costs.sql` ajoute le type d’a
 
 La migration `20261122_workshop_settings.sql` ajoute les paramètres de l’atelier, notamment la date de départ des statistiques. Applique-la avant de déployer les paramètres, l’export et la restauration des dossiers archivés.
 
+La migration `20261201_selective_workshop_reset.sql` autorise uniquement la réinitialisation administrateur à effacer les paiements et actes sélectionnés, sans lever leur immutabilité pour les opérations ordinaires. Sauvegarde la base puis applique cette migration avant de déployer cette fonctionnalité.
+
 Cette migration et le nouveau serveur doivent être mis en service ensemble : l’ancienne version ne renseigne pas `account_id` et la nouvelle exige ces colonnes. Pour la migration de comptes, prévois une courte maintenance : suspends temporairement l’accès à l’application, applique la migration sur la branche de production avec l’URL directe, déploie le nouveau code, vérifie `/readyz` et les deux comptes, puis réouvre l’accès. Ne lance pas la migration de production seule.
 
 Le QR de suivi est un lien de capacité basé sur l’identifiant UUID aléatoire du dossier. La page publique n’affiche que la marque, le modèle et le statut ; le téléphone, le nom, la panne et les paiements restent privés. Le client doit autoriser les notifications dans son navigateur après avoir scanné le QR.

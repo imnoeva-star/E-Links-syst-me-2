@@ -108,6 +108,10 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="settings-menu-link"/);
   assert.match(html, /id="statistics-start-date"/);
   assert.match(html, /id="export-data"/);
+  assert.match(html, /id="reset-data-form"/);
+  assert.match(html, /id="reset-finances"/);
+  assert.match(html, /id="reset-repairs"/);
+  assert.match(html, /id="reset-clients"/);
   assert.match(html, /id="removed-list"/);
   assert.match(html, /id="app-main"/);
   assert.match(html, /id="device-dialog" aria-labelledby="device-title" class="hidden min-h-screen/);
@@ -223,7 +227,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v35/);
+  assert.match(serviceWorkerText, /atelier-express-v36/);
   assert.match(serviceWorkerText, /offline-store\.js/);
   assert.match(serviceWorkerText, /offline-sync\.js/);
   assert.match(serviceWorkerText, /icon-512\.png/);
@@ -381,6 +385,9 @@ test('authenticated business reads and mutations are constrained to the technici
     const personalQuery = scopedQuery('WITH personal_local_now AS');
     assert.match(personalQuery.sql, /p\.account_id = \$1/);
     assert.match(personalQuery.sql, /a\.account_id = \$1/);
+    assert.match(personalQuery.sql, /JOIN actes_approbation acte/);
+    assert.match(personalQuery.sql, /a\.statut = 'LIVRE'/);
+    assert.match(personalQuery.sql, /a\.archived_at IS NULL/);
     assert.match(personalQuery.sql, /statistics_settings\.start_date/);
     assert.deepEqual(personalQuery.values, [tenantId]);
     assert.match(scopedQuery('WITH local_now AS').sql, /statistics_settings\.start_date/);
@@ -415,6 +422,7 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
   const accountId = AUTHENTICATED_TECHNICIAN.account_id;
   const queries = [];
   const transactionQueries = [];
+  let linkedRepairsExist = true;
   let authenticatedTechnician = { ...AUTHENTICATED_TECHNICIAN };
   db.query = async (sql, values = []) => {
     if (sql.includes('sessions_techniciens')) {
@@ -435,6 +443,9 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
   db.pool.connect = async () => ({
     query: async (sql, values = []) => {
       transactionQueries.push({ sql, values });
+      if (sql.includes('SELECT EXISTS (SELECT 1 FROM appareils_reparation')) {
+        return { rows: [{ exists: linkedRepairsExist }], rowCount: 1 };
+      }
       if (sql.includes('SELECT statistiques_depuis::text')) {
         return { rows: [{ statistiques_depuis: '2026-11-20' }], rowCount: 1 };
       }
@@ -487,6 +498,68 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
       entry.values[0] === accountId && entry.sql.includes('account_id = $1')
     )));
 
+    const emptyReset = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(emptyReset.status, 400);
+
+    const clientsOnly = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clients: true }),
+    });
+    assert.equal(clientsOnly.status, 409);
+    assert.equal(transactionQueries.some((entry) => entry.sql.startsWith('DELETE FROM clients')), false);
+
+    const financeReset = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ finances: true }),
+    });
+    assert.equal(financeReset.status, 200);
+    const financeResetResult = await financeReset.json();
+    assert.equal(financeResetResult.reinitialise.paiements, 0);
+    assert.ok(transactionQueries.some((entry) =>
+      entry.sql.includes("set_config('atelier.allow_data_reset', $1, true)") &&
+      entry.values[0] === accountId));
+    const paymentResetQuery = transactionQueries.find((entry) =>
+      entry.sql === 'DELETE FROM paiements WHERE account_id = $1');
+    assert.deepEqual(paymentResetQuery.values, [accountId]);
+
+    linkedRepairsExist = false;
+    const clientReset = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clients: true }),
+    });
+    assert.equal(clientReset.status, 200);
+    assert.ok(transactionQueries.some((entry) =>
+      entry.sql === 'DELETE FROM clients WHERE account_id = $1' &&
+      entry.values[0] === accountId));
+
+    const resetStart = transactionQueries.length;
+    const repairReset = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reparations: true, clients: true }),
+    });
+    assert.equal(repairReset.status, 200);
+    const repairResetQueries = transactionQueries.slice(resetStart);
+    const deleteIndex = (table) => repairResetQueries.findIndex((entry) =>
+      entry.sql === `DELETE FROM ${table} WHERE account_id = $1` &&
+      entry.values[0] === accountId);
+    const paymentDeleteIndex = deleteIndex('paiements');
+    const approvalDeleteIndex = deleteIndex('actes_approbation');
+    const repairDeleteIndex = deleteIndex('appareils_reparation');
+    const clientDeleteIndex = deleteIndex('clients');
+    assert.ok([paymentDeleteIndex, approvalDeleteIndex, repairDeleteIndex, clientDeleteIndex]
+      .every((index) => index >= 0));
+    assert.ok(paymentDeleteIndex < approvalDeleteIndex);
+    assert.ok(approvalDeleteIndex < repairDeleteIndex);
+    assert.ok(repairDeleteIndex < clientDeleteIndex);
+
     const restored = await request('/api/appareils/00000000-0000-4000-8000-000000000033/restore', {
       method: 'POST',
       headers: { 'X-Record-Version': '2026-11-22T11:00:00.000Z' },
@@ -501,6 +574,12 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
     authenticatedTechnician = { ...AUTHENTICATED_TECHNICIAN, role: 'TECHNICIEN' };
     const technicianOnly = await request('/api/settings');
     assert.equal(technicianOnly.status, 403);
+    const technicianReset = await request('/api/settings/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reparations: true }),
+    });
+    assert.equal(technicianReset.status, 403);
   } finally {
     db.query = originalQuery;
     db.pool.connect = originalConnect;

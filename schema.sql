@@ -174,6 +174,10 @@ CREATE INDEX push_subscriptions_appareil_idx
 -- Un acte signé est un enregistrement d'archive : aucune modification/suppression.
 CREATE FUNCTION refuser_modification_acte() RETURNS TRIGGER AS $$
 BEGIN
+    IF TG_OP = 'DELETE'
+       AND current_setting('atelier.allow_data_reset', TRUE) = OLD.account_id::text THEN
+        RETURN OLD;
+    END IF;
     RAISE EXCEPTION 'Un acte d’approbation archivé ne peut pas être modifié ni supprimé';
 END;
 $$ LANGUAGE plpgsql;
@@ -184,6 +188,10 @@ CREATE TRIGGER actes_approbation_immuables
 
 CREATE FUNCTION refuser_modification_paiement() RETURNS TRIGGER AS $$
 BEGIN
+    IF TG_OP = 'DELETE'
+       AND current_setting('atelier.allow_data_reset', TRUE) = OLD.account_id::text THEN
+        RETURN OLD;
+    END IF;
     RAISE EXCEPTION 'Un paiement enregistré ne peut pas être modifié ni supprimé';
 END;
 $$ LANGUAGE plpgsql;

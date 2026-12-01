@@ -297,6 +297,9 @@ async function offlinePersonalReport(period) {
     OfflineStore.all('paiements'),
     OfflineStore.get('meta', 'settings'),
   ]);
+  const deliveredIds = new Set(devices
+    .filter((device) => !device.archived_at && device.statut === 'LIVRE' && device.acte_valide)
+    .map((device) => device.id));
   const buckets = reportBuckets(period);
   const todayKey = kinshasaDateKey(new Date());
   const startKey = period === 'week' ? buckets[0] : todayKey;
@@ -316,6 +319,7 @@ async function offlinePersonalReport(period) {
   };
 
   payments.forEach((payment) => {
+    if (!deliveredIds.has(payment.appareil_id)) return;
     if (!isInPeriod(payment.created_at)) return;
     if (settings?.statistiques_depuis && kinshasaDateKey(payment.created_at) < settings.statistiques_depuis) return;
     const amount = Math.round(Number(payment.montant) * 100);
@@ -2051,6 +2055,52 @@ $('#export-data').addEventListener('click', async () => {
   } catch (error) {
     message.textContent = error.message;
     message.className = 'mt-2 text-sm text-red-700';
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('#reset-data-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const message = $('#reset-data-message');
+  const selection = {
+    finances: $('#reset-finances').checked,
+    reparations: $('#reset-repairs').checked,
+    clients: $('#reset-clients').checked,
+  };
+  if (!Object.values(selection).some(Boolean)) {
+    message.textContent = 'Sélectionnez au moins une catégorie.';
+    message.className = 'text-sm text-red-700';
+    return;
+  }
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    if (!navigator.onLine || state.isOffline) {
+      throw new Error('La réinitialisation nécessite une connexion Internet.');
+    }
+    if ((await OfflineStore.getQueue()).length) {
+      throw new Error('Synchronisez les actions en attente avant de réinitialiser les données.');
+    }
+    if (!confirm('Cette suppression est définitive. Vérifiez que tous les autres appareils sont en ligne et synchronisés. Continuer ?')) return;
+    if (prompt('Pour confirmer la suppression définitive, tapez EFFACER :') !== 'EFFACER') return;
+
+    message.textContent = 'Suppression en cours…';
+    message.className = 'text-sm text-slate-600';
+    const result = await request('/api/settings/reset', {
+      method: 'POST',
+      body: JSON.stringify(selection),
+    });
+    await refreshOfflineSnapshot();
+    await refresh();
+    const counts = result.reinitialise;
+    message.textContent = `Réinitialisation terminée. ${counts.paiements} paiement(s), ${counts.pieces_reinitialisees} dossier(s) avec pièces, ${counts.dossiers} dossier(s), ${counts.actes} acte(s) et ${counts.clients} client(s) effacé(s).`;
+    message.className = 'text-sm font-semibold text-teal-800';
+  } catch (error) {
+    message.textContent = error.message;
+    message.className = 'text-sm text-red-700';
   } finally {
     button.disabled = false;
   }

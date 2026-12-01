@@ -500,6 +500,98 @@ router.patch('/settings', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.post('/settings/reset', requireAdmin, async (req, res, next) => {
+  const { finances, reparations, clients } = req.body || {};
+  if (
+    Object.keys(req.body || {}).some((key) => !['finances', 'reparations', 'clients'].includes(key)) ||
+    [finances, reparations, clients].some((value) => value !== undefined && typeof value !== 'boolean') ||
+    ![finances, reparations, clients].some((value) => value === true)
+  ) {
+    return res.status(400).json({ erreur: 'Sélectionnez au moins une catégorie valide à réinitialiser.' });
+  }
+
+  let client;
+  let transactionStarted = false;
+  try {
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    transactionStarted = true;
+    await client.query(
+      "SELECT set_config('atelier.allow_data_reset', $1, true)",
+      [req.technicien.account_id],
+    );
+
+    if (clients && !reparations) {
+      const linkedRepairs = await client.query(
+        'SELECT EXISTS (SELECT 1 FROM appareils_reparation WHERE account_id = $1) AS exists',
+        [req.technicien.account_id],
+      );
+      if (linkedRepairs.rows[0].exists) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+        return res.status(409).json({
+          erreur: 'Supprimez aussi les dossiers si vous voulez effacer les clients qui leur sont liés.',
+        });
+      }
+    }
+
+    const result = { paiements: 0, dossiers: 0, actes: 0, clients: 0, pieces_reinitialisees: 0 };
+    if (finances || reparations) {
+      const deletedPayments = await client.query(
+        'DELETE FROM paiements WHERE account_id = $1',
+        [req.technicien.account_id],
+      );
+      result.paiements = deletedPayments.rowCount;
+    }
+    if (finances && !reparations) {
+      const resetExpenses = await client.query(
+        `UPDATE appareils_reparation
+         SET frais_usd = 0, frais_cdf = 0,
+             frais_usd_saisis_at = NULL, frais_cdf_saisis_at = NULL,
+             updated_at = NOW()
+         WHERE account_id = $1
+           AND (frais_usd <> 0 OR frais_cdf <> 0
+                OR frais_usd_saisis_at IS NOT NULL OR frais_cdf_saisis_at IS NOT NULL)`,
+        [req.technicien.account_id],
+      );
+      result.pieces_reinitialisees = resetExpenses.rowCount;
+    }
+    if (reparations) {
+      const deletedActs = await client.query(
+        'DELETE FROM actes_approbation WHERE account_id = $1',
+        [req.technicien.account_id],
+      );
+      const deletedRepairs = await client.query(
+        'DELETE FROM appareils_reparation WHERE account_id = $1',
+        [req.technicien.account_id],
+      );
+      result.actes = deletedActs.rowCount;
+      result.dossiers = deletedRepairs.rowCount;
+    }
+    if (clients) {
+      const deletedClients = await client.query(
+        'DELETE FROM clients WHERE account_id = $1',
+        [req.technicien.account_id],
+      );
+      result.clients = deletedClients.rowCount;
+    }
+    await client.query('COMMIT');
+    transactionStarted = false;
+    res.json({ reinitialise: result });
+  } catch (error) {
+    if (client && transactionStarted) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error(`Échec d’annulation de la réinitialisation (${rollbackError.code || 'connexion'}).`);
+      }
+    }
+    next(error);
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.get('/export', requireAdmin, async (req, res, next) => {
   let client;
   let transactionStarted = false;
@@ -686,9 +778,14 @@ router.get('/reports/personal', async (req, res, next) => {
         COALESCE((
           SELECT SUM(p.montant) FILTER (WHERE p.devise = 'USD')
           FROM paiements p
+          JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
+          JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
           CROSS JOIN period_bounds
           CROSS JOIN statistics_settings
           WHERE p.account_id = $1
+            AND a.account_id = $1
+            AND a.statut = 'LIVRE'
+            AND a.archived_at IS NULL
             AND p.created_at >= (period_bounds.start_local AT TIME ZONE 'Africa/Kinshasa')
             AND p.created_at < (period_bounds.end_local AT TIME ZONE 'Africa/Kinshasa')
             AND (
@@ -699,9 +796,14 @@ router.get('/reports/personal', async (req, res, next) => {
         COALESCE((
           SELECT SUM(p.montant) FILTER (WHERE p.devise = 'CDF')
           FROM paiements p
+          JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
+          JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
           CROSS JOIN period_bounds
           CROSS JOIN statistics_settings
           WHERE p.account_id = $1
+            AND a.account_id = $1
+            AND a.statut = 'LIVRE'
+            AND a.archived_at IS NULL
             AND p.created_at >= (period_bounds.start_local AT TIME ZONE 'Africa/Kinshasa')
             AND p.created_at < (period_bounds.end_local AT TIME ZONE 'Africa/Kinshasa')
             AND (
