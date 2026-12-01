@@ -157,6 +157,13 @@ test('static app includes local production CSS and the technician login', async 
   const script = await fetch(`${baseUrl}/app.js`);
   assert.equal(script.status, 200);
   const scriptText = await script.text();
+  const workshopRequestRenderer = scriptText.slice(
+    scriptText.indexOf('function renderWorkshopRequests'),
+    scriptText.indexOf('async function loadSettings'),
+  );
+  assert.match(workshopRequestRenderer, /requests\.forEach\(\(workshopRequest\)/);
+  assert.match(workshopRequestRenderer, /await request\(/);
+  assert.doesNotMatch(workshopRequestRenderer, /forEach\(\(request\)/);
   assert.match(scriptText, /playWelcome\(technician\.nom\)/);
   assert.match(scriptText, /window\.addEventListener\('popstate'/);
   assert.match(scriptText, /const isAuthRequest = url === '\/api\/auth\/setup' \|\| url\.startsWith\('\/api\/auth\/'\)/);

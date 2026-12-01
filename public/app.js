@@ -1916,33 +1916,40 @@ function renderWorkshopRequests(requests) {
     list.append(empty);
     return;
   }
-  requests.forEach((request) => {
+  requests.forEach((workshopRequest) => {
     const item = document.createElement('li');
     item.className = 'rounded-xl border border-slate-200 p-3';
     const name = document.createElement('p');
     name.className = 'font-bold';
-    name.textContent = `${request.nom} · ${request.email}`;
+    name.textContent = `${workshopRequest.nom} · ${workshopRequest.email}`;
     const status = document.createElement('p');
     status.className = 'mt-1 text-xs text-slate-500';
-    const expiresAt = Date.parse(request.code_expires_at || '');
-    status.textContent = request.status === 'APPROVED'
+    const expiresAt = Date.parse(workshopRequest.code_expires_at || '');
+    status.textContent = workshopRequest.status === 'APPROVED'
       ? Number.isFinite(expiresAt)
         ? `Approuvée · code valable jusqu’au ${new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
         : 'Approuvée · code à renouveler'
-      : request.status === 'EXPIRED' ? 'Code expiré' : 'En attente';
+      : workshopRequest.status === 'EXPIRED' ? 'Code expiré' : 'En attente';
     item.append(name, status);
-    if (request.status === 'PENDING' || request.status === 'APPROVED' || request.status === 'EXPIRED') {
+    if (
+      workshopRequest.status === 'PENDING' ||
+      workshopRequest.status === 'APPROVED' ||
+      workshopRequest.status === 'EXPIRED'
+    ) {
       const actions = document.createElement('div');
       actions.className = 'mt-3 flex gap-2';
       const approve = document.createElement('button');
       approve.type = 'button';
       approve.className = 'flex-1 rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white';
-      approve.textContent = request.status === 'PENDING' ? 'Approuver' : 'Émettre un nouveau code';
+      approve.textContent = workshopRequest.status === 'PENDING' ? 'Approuver' : 'Émettre un nouveau code';
       approve.addEventListener('click', async () => {
         approve.disabled = true;
         try {
-          const action = request.status === 'PENDING' ? 'approve' : 'reissue';
-          const result = await request(`/api/workshop-requests/${request.id}/${action}`, { method: 'POST' });
+          const action = workshopRequest.status === 'PENDING' ? 'approve' : 'reissue';
+          const result = await request(
+            `/api/workshop-requests/${workshopRequest.id}/${action}`,
+            { method: 'POST' },
+          );
           $('#workshop-request-admin-message').textContent =
             `Nouveau code pour ${result.email} : ${result.code} · valable 3 minutes. Il remplace tout code précédent.`;
           $('#workshop-request-admin-message').className = 'mt-3 text-sm font-bold text-teal-800';
@@ -1952,7 +1959,7 @@ function renderWorkshopRequests(requests) {
           $('#workshop-request-admin-message').className = 'mt-3 text-sm text-red-700';
         }
       });
-      if (request.status === 'PENDING') {
+      if (workshopRequest.status === 'PENDING') {
         const reject = document.createElement('button');
         reject.type = 'button';
         reject.className = 'rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700';
@@ -1960,7 +1967,10 @@ function renderWorkshopRequests(requests) {
         reject.addEventListener('click', async () => {
           reject.disabled = true;
           try {
-            await request(`/api/workshop-requests/${request.id}/reject`, { method: 'POST' });
+            await request(
+              `/api/workshop-requests/${workshopRequest.id}/reject`,
+              { method: 'POST' },
+            );
             await loadSettings();
           } catch (error) {
             $('#workshop-request-admin-message').textContent = error.message;
