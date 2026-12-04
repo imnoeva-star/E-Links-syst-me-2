@@ -1,8 +1,8 @@
 const $ = (selector) => document.querySelector(selector);
 const formatMoney = (value, currency = 'CDF') =>
   `${new Intl.NumberFormat('fr-FR', {
-    maximumFractionDigits: currency === 'USD' ? 2 : 0,
-  }).format(Number(value || 0))} ${currency === 'USD' ? '$' : 'FC'}`;
+    maximumFractionDigits: currency === 'USD' || currency === 'EUR' ? 2 : 0,
+  }).format(Number(value || 0))} ${currency === 'USD' ? '$' : currency === 'EUR' ? '€' : 'FC'}`;
 const formatDate = (value) => value
   ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   : '—';
@@ -41,6 +41,7 @@ const state = {
   approvalId: null,
   hasSignature: false,
   pendingIntake: null,
+  pendingIntakePhoto: null,
   pendingPayment: null,
   lastPaymentReceipt: null,
   lastExpenseReceipt: null,
@@ -57,6 +58,39 @@ const state = {
   personalReportData: null,
   workshopSettings: { statistiques_depuis: null },
 };
+
+async function compressDevicePhoto(file) {
+  if (!file || !file.type.startsWith('image/') || file.size > 12 * 1024 * 1024) {
+    throw new Error('Choisissez une image de moins de 12 Mo.');
+  }
+  const image = await createImageBitmap(file);
+  try {
+    if (image.width * image.height > 40000000) {
+      throw new Error('Cette image est trop grande. Choisissez une photo moins détaillée.');
+    }
+    let longestSide = Math.min(1280, Math.max(image.width, image.height));
+    let quality = 0.78;
+    let dataUrl;
+    do {
+      const scale = longestSide / Math.max(image.width, image.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+      if (dataUrl.length <= 465000) return dataUrl;
+      quality -= 0.1;
+      if (quality < 0.48) {
+        longestSide = Math.round(longestSide * 0.8);
+        quality = 0.68;
+      }
+    } while (longestSide >= 480);
+    throw new Error('Impossible de réduire cette photo. Choisissez une image plus légère.');
+  } finally {
+    image.close();
+  }
+}
+
 const pageTitles = {
   dashboard: 'Tableau de bord',
   report: 'Bilan',
@@ -154,6 +188,53 @@ document.addEventListener('keydown', (event) => {
       first.focus();
     }
   }
+});
+
+async function saveDevicePhoto(type, form) {
+  const input = form.querySelector('input[type="file"]');
+  const button = form.querySelector('button[type="submit"]');
+  const message = $(`#device-photo-${type}-message`);
+  const file = input.files[0];
+  if (!activeDeviceId || !file) {
+    message.textContent = 'Prenez ou choisissez une photo avant de continuer.';
+    return;
+  }
+  if (state.isOffline || !navigator.onLine) {
+    message.textContent = 'Une connexion Internet est nécessaire pour enregistrer cette photo.';
+    return;
+  }
+  const deviceId = activeDeviceId;
+  button.disabled = true;
+  button.textContent = 'Enregistrement…';
+  message.textContent = 'Préparation de la photo…';
+  message.className = 'text-xs text-slate-500';
+  try {
+    const imageData = await compressDevicePhoto(file);
+    await request(`/api/appareils/${deviceId}/photos/${type}`, {
+      method: 'PUT',
+      body: JSON.stringify({ image_data: imageData }),
+    });
+    input.value = '';
+    await openDevice(deviceId);
+    message.textContent = 'Photo enregistrée avec le dossier.';
+    message.className = 'text-xs font-semibold text-teal-800';
+  } catch (error) {
+    message.textContent = error.message;
+    message.className = 'text-xs text-red-700';
+  } finally {
+    button.disabled = false;
+    button.textContent = `Enregistrer la photo ${type}`;
+  }
+}
+
+$('#device-photo-before-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void saveDevicePhoto('avant', event.currentTarget);
+});
+
+$('#device-photo-after-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void saveDevicePhoto('apres', event.currentTarget);
 });
 
 document.querySelectorAll('[data-page]')
@@ -258,7 +339,7 @@ async function offlineRevenueReport(period) {
     .filter((device) => !device.archived_at && device.statut === 'LIVRE' && device.acte_valide)
     .map((device) => device.id));
   const buckets = reportBuckets(period);
-  const totals = new Map(buckets.map((bucket) => [bucket, { usd: 0, cdf: 0 }]));
+  const totals = new Map(buckets.map((bucket) => [bucket, { usd: 0, cdf: 0, eur: 0 }]));
   const todayKey = kinshasaDateKey(new Date());
 
   payments.forEach((payment) => {
@@ -277,13 +358,14 @@ async function offlineRevenueReport(period) {
     if (!entry || !Number.isFinite(amount) || amount <= 0) return;
     if (payment.devise === 'USD') entry.usd += amount;
     else if (payment.devise === 'CDF') entry.cdf += amount;
+    else if (payment.devise === 'EUR') entry.eur += amount;
   });
 
   return {
     period,
     points: buckets.map((bucket) => {
       const total = totals.get(bucket);
-      return { bucket, usd: total.usd / 100, cdf: total.cdf / 100 };
+      return { bucket, usd: total.usd / 100, cdf: total.cdf / 100, eur: total.eur / 100 };
     }),
   };
 }
@@ -306,8 +388,10 @@ async function offlinePersonalReport(period) {
   const totals = {
     encaissements_usd: 0,
     encaissements_cdf: 0,
+    encaissements_eur: 0,
     depenses_usd: 0,
     depenses_cdf: 0,
+    depenses_eur: 0,
   };
   const isInPeriod = (value) => {
     if (!value) return false;
@@ -326,6 +410,7 @@ async function offlinePersonalReport(period) {
     if (!Number.isFinite(amount) || amount <= 0) return;
     if (payment.devise === 'USD') totals.encaissements_usd += amount;
     else if (payment.devise === 'CDF') totals.encaissements_cdf += amount;
+    else if (payment.devise === 'EUR') totals.encaissements_eur += amount;
   });
   devices.forEach((device) => {
     if (
@@ -352,6 +437,7 @@ async function offlinePersonalReport(period) {
     ...amounts,
     net_usd: (totals.encaissements_usd - totals.depenses_usd) / 100,
     net_cdf: (totals.encaissements_cdf - totals.depenses_cdf) / 100,
+    net_eur: totals.encaissements_eur / 100,
   };
 }
 
@@ -372,9 +458,10 @@ async function offlineDashboard() {
     const date = new Date(monday.getTime() + index * 86400000);
     return date.toISOString().slice(0, 10);
   });
-  const revenue = Object.fromEntries(dates.map((date) => [date, { usd: 0, cdf: 0 }]));
+  const revenue = Object.fromEntries(dates.map((date) => [date, { usd: 0, cdf: 0, eur: 0 }]));
   let usd = 0;
   let cdf = 0;
+  let eur = 0;
   payments.forEach((payment) => {
     if (!deliveredIds.has(payment.appareil_id)) return;
     const date = kinshasaDateKey(payment.created_at);
@@ -387,6 +474,9 @@ async function offlineDashboard() {
     } else if (payment.devise === 'CDF') {
       cdf += amount;
       revenue[date].cdf += amount;
+    } else if (payment.devise === 'EUR') {
+      eur += amount;
+      revenue[date].eur += amount;
     }
   });
   const urgent = visibleDevices
@@ -405,6 +495,7 @@ async function offlineDashboard() {
   return {
     chiffre_semaine_usd: usd,
     chiffre_semaine_cdf: cdf,
+    chiffre_semaine_eur: eur,
     encaissements_journaliers: dates.map((jour) => ({ jour, ...revenue[jour] })),
     appareils_attente: visibleDevices.filter((device) => device.statut !== 'LIVRE').length,
     urgents: visibleDevices.filter((device) => device.urgent && device.statut !== 'LIVRE').length,
@@ -507,6 +598,12 @@ async function offlineRequest(url, options = {}) {
         typeof body.telephone !== 'string' ||
         typeof body.marque !== 'string' || typeof body.panne !== 'string' ||
         typeof body.nom !== 'string' || typeof body.modele !== 'string' ||
+        (body.email !== undefined && typeof body.email !== 'string') ||
+        (body.whatsapp_opt_in !== undefined && typeof body.whatsapp_opt_in !== 'boolean') ||
+        (body.photo_avant !== undefined && body.photo_avant !== null &&
+          (typeof body.photo_avant !== 'string' ||
+            body.photo_avant.length > 465000 ||
+            !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(body.photo_avant))) ||
         typeof body.urgent !== 'boolean' || !body.marque.trim() || !body.panne.trim() ||
         typeof body.prix_convenu !== 'number' || !Number.isFinite(body.prix_convenu) ||
         body.prix_convenu < 0 || body.prix_convenu > 9999999999.99 ||
@@ -520,14 +617,32 @@ async function offlineRequest(url, options = {}) {
     if (!/^\+?[0-9]{7,20}$/.test(telephone)) throw new Error('Numéro de téléphone invalide.');
     const clients = await OfflineStore.all('clients');
     let client = clients.find((item) => item.telephone === telephone);
-    if (!client) client = { id: newRequestKey(), nom: body.nom || '', telephone, pending_sync: true };
-    else if (body.nom) client = { ...client, nom: body.nom, pending_sync: true };
+    if (!client) {
+      client = {
+        id: newRequestKey(),
+        nom: body.nom || '',
+        telephone,
+        email: body.email || null,
+        whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        pending_sync: true,
+      };
+    } else {
+      client = {
+        ...client,
+        nom: body.nom || client.nom,
+        email: body.email || client.email || null,
+        whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        pending_sync: true,
+      };
+    }
     records.clients = client;
     const device = {
       id,
       client_id: client.id,
       client_nom: body.nom || client.nom || '',
       telephone,
+      email: body.email || client.email || null,
+      whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
       type_appareil: typeAppareil,
       marque: body.marque,
       modele: body.modele || '',
@@ -550,7 +665,11 @@ async function offlineRequest(url, options = {}) {
       valide_at: null,
       paiements_usd: 0,
       paiements_cdf: 0,
+      paiements_eur: 0,
       solde: body.prix_convenu,
+      photo_avant_data: body.photo_avant || null,
+      has_photo_avant: Boolean(body.photo_avant),
+      has_photo_apres: false,
       pending_sync: true,
     };
     records.appareils = device;
@@ -577,7 +696,7 @@ async function offlineRequest(url, options = {}) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey || '') ||
         !Number.isFinite(body.montant) || body.montant <= 0 ||
         body.montant > 9999999999.99 || Math.round(body.montant * 100) !== body.montant * 100 ||
-        !['USD', 'CDF'].includes(body.devise) || device.statut === 'LIVRE') {
+        !['USD', 'CDF', 'EUR'].includes(body.devise) || device.statut === 'LIVRE') {
       throw new Error('Vérifiez le montant et la devise du paiement.');
     }
     const payment = {
@@ -591,7 +710,8 @@ async function offlineRequest(url, options = {}) {
     };
     const updatedDevice = { ...device, pending_sync: true };
     if (body.devise === 'USD') updatedDevice.paiements_usd = Number(device.paiements_usd || 0) + body.montant;
-    else updatedDevice.paiements_cdf = Number(device.paiements_cdf || 0) + body.montant;
+    else if (body.devise === 'CDF') updatedDevice.paiements_cdf = Number(device.paiements_cdf || 0) + body.montant;
+    else updatedDevice.paiements_eur = Number(device.paiements_eur || 0) + body.montant;
     if (device.prix_devise === body.devise && device.prix_convenu !== null) {
       updatedDevice.solde = Math.max(0, Number(device.prix_convenu) -
         Number(body.devise === 'USD' ? updatedDevice.paiements_usd : updatedDevice.paiements_cdf));
@@ -719,9 +839,20 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
     if (!isCurrentAccount()) return;
     let client = clients.find((item) => item.telephone === telephone);
     if (!client) {
-      client = { id: data.client_id, nom: body.nom || '', telephone };
-    } else if (body.nom) {
-      client = { ...client, nom: body.nom };
+      client = {
+        id: data.client_id,
+        nom: body.nom || '',
+        telephone,
+        email: body.email || null,
+        whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+      };
+    } else {
+      client = {
+        ...client,
+        nom: body.nom || client.nom,
+        email: body.email || client.email || null,
+        whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+      };
     }
     await OfflineStore.write('clients', client);
     if (!isCurrentAccount()) return;
@@ -733,8 +864,26 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
       client_id: data.client_id || client.id,
       client_nom: body.nom || client.nom || '',
       telephone,
+      email: body.email || client.email || null,
+      whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+      photo_avant_data: body.photo_avant || existing?.photo_avant_data || null,
+      has_photo_avant: Boolean(body.photo_avant || existing?.has_photo_avant),
       pending_sync: false,
     });
+    return;
+  }
+  const photoMatch = parsedUrl.pathname.match(/^\/api\/appareils\/([0-9a-f-]+)\/photos\/(avant|apres)$/i);
+  if (photoMatch && method === 'PUT' && data) {
+    const device = await OfflineStore.get('appareils', photoMatch[1]);
+    if (!isCurrentAccount()) return;
+    if (device) {
+      const before = photoMatch[2].toLowerCase() === 'avant';
+      await OfflineStore.write('appareils', {
+        ...device,
+        [before ? 'photo_avant_data' : 'photo_apres_data']: body.image_data,
+        [before ? 'has_photo_avant' : 'has_photo_apres']: true,
+      });
+    }
     return;
   }
   const paymentMatch = parsedUrl.pathname.match(/^\/api\/appareils\/([0-9a-f-]+)\/paiements$/i);
@@ -750,7 +899,8 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
         if (!isCurrentAccount()) return;
         const updatedDevice = { ...device, pending_sync: false };
         if (data.devise === 'USD') updatedDevice.paiements_usd = Number(device.paiements_usd || 0) + Number(data.montant);
-        else updatedDevice.paiements_cdf = Number(device.paiements_cdf || 0) + Number(data.montant);
+        else if (data.devise === 'CDF') updatedDevice.paiements_cdf = Number(device.paiements_cdf || 0) + Number(data.montant);
+        else if (data.devise === 'EUR') updatedDevice.paiements_eur = Number(device.paiements_eur || 0) + Number(data.montant);
         await OfflineStore.write('appareils', updatedDevice);
       }
     }
@@ -1427,8 +1577,10 @@ async function loadDashboard() {
   syncNote.classList.toggle('hidden', !hasPendingOperations);
   $('#revenue-usd').textContent = formatMoney(data.chiffre_semaine_usd, 'USD');
   $('#revenue-cdf').textContent = formatMoney(data.chiffre_semaine_cdf, 'CDF');
+  $('#revenue-eur').textContent = formatMoney(data.chiffre_semaine_eur, 'EUR');
   $('#dashboard-net-usd').textContent = formatMoney(personal.net_usd, 'USD');
   $('#dashboard-net-cdf').textContent = formatMoney(personal.net_cdf, 'CDF');
+  $('#dashboard-net-eur').textContent = formatMoney(personal.net_eur, 'EUR');
   renderRevenueCharts(data.encaissements_journaliers);
   $('#pending-count').textContent = data.appareils_attente;
   $('#urgent-count').textContent = `${data.urgents} urgent${Number(data.urgents) > 1 ? 's' : ''}`;
@@ -1589,7 +1741,7 @@ function renderPersonalReport(data) {
     year: 'Cette année',
   };
   $('#personal-report-range').textContent = labels[data.period] || labels.week;
-  ['usd', 'cdf'].forEach((currency) => {
+  ['usd', 'cdf', 'eur'].forEach((currency) => {
     const suffix = currency.toUpperCase();
     $('#personal-income-' + currency).textContent =
       formatMoney(data[`encaissements_${currency}`], suffix);
@@ -1623,6 +1775,7 @@ function renderRevenueCharts(dailyRevenue) {
   const charts = [
     { id: 'chart-usd', field: 'usd', currency: 'USD', color: '#0f766e' },
     { id: 'chart-cdf', field: 'cdf', currency: 'CDF', color: '#f59e0b' },
+    { id: 'chart-eur', field: 'eur', currency: 'EUR', color: '#2563eb' },
   ];
 
   charts.forEach(({ id, field, currency, color }) => {
@@ -1748,7 +1901,7 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
       price.className = 'mt-1 text-xs text-slate-500';
       price.textContent =
         `Prix : ${formatMoney(device.prix_convenu, device.prix_devise)} · ` +
-        `Reçu : ${formatMoney(device.paiements_usd, 'USD')} + ${formatMoney(device.paiements_cdf, 'CDF')}`;
+        `Reçu : ${formatMoney(device.paiements_usd, 'USD')} + ${formatMoney(device.paiements_cdf, 'CDF')} + ${formatMoney(device.paiements_eur, 'EUR')}`;
       details.append(price);
     }
     if (device.urgent) {
@@ -2196,6 +2349,29 @@ let deviceReturnScrollY = 0;
 let deviceReturnFocus = null;
 let deviceHistoryEntry = false;
 
+async function loadDevicePhoto(device, type) {
+  const image = $(`#device-photo-${type}-preview`);
+  const empty = $(`#device-photo-${type}-empty`);
+  const hasPhoto = Boolean(device[`has_photo_${type}`]);
+  image.classList.toggle('hidden', !hasPhoto);
+  empty.classList.toggle('hidden', hasPhoto);
+  if (!hasPhoto) {
+    image.removeAttribute('src');
+    return;
+  }
+  try {
+    const cachedPhoto = device[`photo_${type}_data`];
+    const photo = (state.isOffline || !navigator.onLine) && cachedPhoto
+      ? { data_url: cachedPhoto }
+      : await request(`/api/appareils/${device.id}/photos/${type}`);
+    image.src = photo.data_url;
+  } catch (error) {
+    image.classList.add('hidden');
+    empty.classList.remove('hidden');
+    empty.textContent = `Photo indisponible : ${error.message}`;
+  }
+}
+
 async function openDevice(id, trigger = null) {
   try {
     const device = await request(`/api/appareils/${id}`);
@@ -2214,7 +2390,8 @@ async function openDevice(id, trigger = null) {
     const isDelivered = device.statut === 'LIVRE' || Boolean(device.acte_valide);
     const paidUsd = Number(device.paiements_usd || 0);
     const paidCdf = Number(device.paiements_cdf || 0);
-    const hasPayment = paidUsd > 0 || paidCdf > 0 ||
+    const paidEur = Number(device.paiements_eur || 0);
+    const hasPayment = paidUsd > 0 || paidCdf > 0 || paidEur > 0 ||
       state.lastPaymentReceipt?.deviceId === device.id;
     const hasExpenses = Number(device.frais_usd || 0) > 0 ||
       Number(device.frais_cdf || 0) > 0 ||
@@ -2232,6 +2409,8 @@ async function openDevice(id, trigger = null) {
     $('#device-edit-message').textContent = '';
     $('#edit-client-name').value = device.client_nom || '';
     $('#edit-client-phone').value = device.telephone || '';
+    $('#edit-client-email').value = device.email || '';
+    $('#edit-whatsapp-opt-in').checked = Boolean(device.whatsapp_opt_in);
     $('#edit-device-type').value = device.type_appareil || 'TELEPHONE';
     $('#edit-device-brand').value = device.marque || '';
     $('#edit-device-model').value = device.modele || '';
@@ -2246,9 +2425,18 @@ async function openDevice(id, trigger = null) {
       : formatMoney(device.prix_convenu, device.prix_devise);
     $('#device-paid-usd').textContent = formatMoney(device.paiements_usd, 'USD');
     $('#device-paid-cdf').textContent = formatMoney(device.paiements_cdf, 'CDF');
+    $('#device-paid-eur').textContent = formatMoney(device.paiements_eur, 'EUR');
     $('#device-balance').textContent = device.solde === null
       ? 'Non défini'
       : formatMoney(device.solde, device.prix_devise);
+    $('#device-photo-before').value = '';
+    $('#device-photo-after').value = '';
+    $('#device-photo-before-message').textContent = '';
+    $('#device-photo-after-message').textContent = '';
+    await Promise.all([
+      loadDevicePhoto(device, 'avant'),
+      loadDevicePhoto(device, 'apres'),
+    ]);
     $('#device-expense-usd').value = Number(device.frais_usd || 0) > 0
       ? String(device.frais_usd)
       : '';
@@ -2290,6 +2478,7 @@ async function openDevice(id, trigger = null) {
     const paymentTotals = [
       paidUsd > 0 ? formatMoney(paidUsd, 'USD') : '',
       paidCdf > 0 ? formatMoney(paidCdf, 'CDF') : '',
+      paidEur > 0 ? formatMoney(paidEur, 'EUR') : '',
     ].filter(Boolean).join(' · ') || 'Aucun autre paiement';
     $('#payment-receipt-summary').textContent = lastPayment
       ? `Dernier versement : ${formatMoney(lastPayment.amount, lastPayment.currency)} · Total reçu : ${paymentTotals}`
@@ -2329,6 +2518,8 @@ $('#device-edit-form').addEventListener('submit', async (event) => {
   const body = {
     nom: $('#edit-client-name').value.trim(),
     telephone: $('#edit-client-phone').value.trim(),
+    email: $('#edit-client-email').value.trim(),
+    whatsapp_opt_in: $('#edit-whatsapp-opt-in').checked,
     type_appareil: $('#edit-device-type').value,
     marque: $('#edit-device-brand').value.trim(),
     modele: $('#edit-device-model').value.trim(),
@@ -2530,6 +2721,7 @@ renderBrandOptions();
 let searchTimer;
 let clientLookupSequence = 0;
 let autoFilledClientName = false;
+let autoFilledClientContact = false;
 $('#telephone').addEventListener('input', () => {
   clearTimeout(searchTimer);
   const lookupSequence = ++clientLookupSequence;
@@ -2556,6 +2748,9 @@ $('#telephone').addEventListener('input', () => {
         $('#nom').value = clients[0].nom;
         autoFilledClientName = true;
       }
+      $('#client-email').value = clients[0].email || '';
+      $('#whatsapp-opt-in').checked = Boolean(clients[0].whatsapp_opt_in);
+      autoFilledClientContact = true;
     } catch (error) {
       console.error(error);
     }
@@ -2564,12 +2759,45 @@ $('#telephone').addEventListener('input', () => {
     $('#nom').value = '';
     autoFilledClientName = false;
   }
+  if (autoFilledClientContact) {
+    $('#client-email').value = '';
+    $('#whatsapp-opt-in').checked = false;
+    autoFilledClientContact = false;
+  }
 });
 $('#nom').addEventListener('input', () => { autoFilledClientName = false; });
+$('#client-email').addEventListener('input', () => { autoFilledClientContact = false; });
+$('#whatsapp-opt-in').addEventListener('change', () => { autoFilledClientContact = false; });
 
 let submittingIntake = false;
+let intakePhotoProcessing = false;
 const intakeForm = $('#intake-form');
 const intakeButton = intakeForm.querySelector('button[type="submit"]');
+
+$('#intake-photo-before').addEventListener('change', async (event) => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  const message = $('#intake-photo-message');
+  const preview = $('#intake-photo-preview');
+  intakePhotoProcessing = true;
+  message.textContent = 'Préparation de la photo…';
+  message.className = 'mt-2 text-xs text-slate-500';
+  try {
+    state.pendingIntakePhoto = await compressDevicePhoto(file);
+    preview.src = state.pendingIntakePhoto;
+    preview.classList.remove('hidden');
+    message.textContent = 'Photo prête à être enregistrée avec le dépôt.';
+  } catch (error) {
+    state.pendingIntakePhoto = null;
+    event.currentTarget.value = '';
+    preview.removeAttribute('src');
+    preview.classList.add('hidden');
+    message.textContent = error.message;
+    message.className = 'mt-2 text-xs text-red-700';
+  } finally {
+    intakePhotoProcessing = false;
+  }
+});
 
 function resetIntakeForm() {
   clientLookupSequence += 1;
@@ -2580,9 +2808,15 @@ function resetIntakeForm() {
   $('#autre-panne').classList.add('hidden');
   $('#autre-panne').value = '';
   $('#form-message').textContent = '';
+  $('#intake-photo-message').textContent = '';
+  $('#intake-photo-message').className = 'mt-2 text-xs text-slate-500';
+  $('#intake-photo-preview').removeAttribute('src');
+  $('#intake-photo-preview').classList.add('hidden');
+  state.pendingIntakePhoto = null;
   document.querySelectorAll('#brands .chip, #faults .chip')
     .forEach((chip) => chip.classList.remove(...selectedChipClasses));
   autoFilledClientName = false;
+  autoFilledClientContact = false;
   renderBrandOptions();
 }
 
@@ -2590,6 +2824,11 @@ intakeForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (submittingIntake) return;
   const message = $('#form-message');
+  if (intakePhotoProcessing) {
+    message.textContent = 'Attendez la fin de la préparation de la photo.';
+    message.className = 'text-sm text-slate-600';
+    return;
+  }
   const panne = $('#panne').value === 'Autre' ? $('#autre-panne').value.trim() : $('#panne').value;
   if (!panne) {
     message.textContent = 'Choisissez ou précisez la panne.';
@@ -2599,12 +2838,15 @@ intakeForm.addEventListener('submit', async (event) => {
   const intakeData = {
     telephone: $('#telephone').value.trim(),
     nom: $('#nom').value.trim(),
+    email: $('#client-email').value.trim(),
+    whatsapp_opt_in: $('#whatsapp-opt-in').checked,
     type_appareil: $('#type-appareil').value,
     marque: $('#marque').value,
     modele: $('#modele').value.trim(),
     panne,
     prix_convenu: $('#prix').value ? Number($('#prix').value) : null,
     urgent: $('#urgent').checked,
+    photo_avant: state.pendingIntakePhoto,
   };
   const previousBody = state.pendingIntake ? JSON.parse(state.pendingIntake.body) : null;
   const samePendingIntake = previousBody &&
@@ -2895,7 +3137,11 @@ function openApproval(device) {
 
 function updatePaymentPlaceholder() {
   const currency = $('#payment-currency').value;
-  $('#payment-amount').placeholder = currency === 'USD' ? 'Montant en dollars' : 'Montant en FC';
+  $('#payment-amount').placeholder = currency === 'USD'
+    ? 'Montant en dollars'
+    : currency === 'EUR'
+      ? 'Montant en euros'
+      : 'Montant en FC';
 }
 
 $('#payment-currency').addEventListener('change', updatePaymentPlaceholder);

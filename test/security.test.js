@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { after, test } = require('node:test');
 const db = require('../db');
+const whatsappNotifications = require('../whatsapp-notifications');
 const { app } = require('../server');
 const {
   SESSION_COOKIE,
@@ -250,7 +251,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v39/);
+  assert.match(serviceWorkerText, /atelier-express-v41/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -312,6 +313,7 @@ test('authenticated business reads and mutations are constrained to the technici
   const originalConnect = db.pool.connect;
   const token = crypto.randomBytes(32).toString('hex');
   const deviceId = '00000000-0000-4000-8000-000000000022';
+  const eurDeviceId = '00000000-0000-4000-8000-000000000024';
   const queries = [];
   const transactionQueries = [];
 
@@ -329,8 +331,10 @@ test('authenticated business reads and mutations are constrained to the technici
         rows: [{
           encaissements_usd: '120.50',
           encaissements_cdf: '50000',
+          encaissements_eur: '17.75',
           depenses_usd: '20.25',
           depenses_cdf: '5000',
+          depenses_eur: '0',
         }],
         rowCount: 1,
       };
@@ -342,6 +346,22 @@ test('authenticated business reads and mutations are constrained to the technici
   db.pool.connect = async () => ({
     query: async (sql, values = []) => {
       transactionQueries.push({ sql, values });
+      if (sql.startsWith('SELECT id, statut FROM appareils_reparation') && values[0] === eurDeviceId) {
+        return { rows: [{ id: eurDeviceId, statut: 'EN_COURS' }], rowCount: 1 };
+      }
+      if (sql.startsWith('INSERT INTO paiements') && values[3] === 'EUR') {
+        return {
+          rows: [{
+            id: '00000000-0000-4000-8000-000000000025',
+            appareil_id: values[0],
+            montant: values[2],
+            devise: values[3],
+            request_key: values[4],
+            created_at: '2026-12-05T12:00:00.000Z',
+          }],
+          rowCount: 1,
+        };
+      }
       return { rows: [], rowCount: 0 };
     },
     release: () => {},
@@ -370,10 +390,13 @@ test('authenticated business reads and mutations are constrained to the technici
       period: 'week',
       encaissements_usd: '120.50',
       encaissements_cdf: '50000',
+      encaissements_eur: '17.75',
       depenses_usd: '20.25',
       depenses_cdf: '5000',
+      depenses_eur: '0',
       net_usd: 100.25,
       net_cdf: 45000,
+      net_eur: 17.75,
     });
     assert.equal((await request('/api/dashboard')).status, 200);
     assert.equal((await request('/api/offline/snapshot')).status, 200);
@@ -396,6 +419,19 @@ test('authenticated business reads and mutations are constrained to the technici
       body: JSON.stringify({ montant: 10, devise: 'USD' }),
     });
     assert.equal(payment.status, 404);
+
+    const eurPayment = await request(`/api/appareils/${eurDeviceId}/paiements`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': '00000000-0000-4000-8000-000000000026',
+      },
+      body: JSON.stringify({ montant: 12.5, devise: 'EUR' }),
+    });
+    assert.equal(eurPayment.status, 201);
+    assert.equal((await eurPayment.json()).devise, 'EUR');
+    assert.ok(transactionQueries.some((entry) =>
+      entry.sql.startsWith('INSERT INTO paiements') && entry.values[3] === 'EUR'));
 
     const approval = await request(`/api/appareils/${deviceId}/approbation`, {
       method: 'POST',
@@ -422,6 +458,8 @@ test('authenticated business reads and mutations are constrained to the technici
     assert.match(personalQuery.sql, /a\.statut = 'LIVRE'/);
     assert.match(personalQuery.sql, /a\.archived_at IS NULL/);
     assert.match(personalQuery.sql, /statistics_settings\.start_date/);
+    assert.match(personalQuery.sql, /p\.devise = 'EUR'/);
+    assert.match(scopedQuery('WITH local_now AS').sql, /p\.devise = 'EUR'/);
     assert.deepEqual(personalQuery.values, [tenantId]);
     assert.match(scopedQuery('WITH local_now AS').sql, /statistics_settings\.start_date/);
     assert.ok(queries.some((entry) => entry.sql.includes('FROM appareils_reparation a') &&
@@ -843,6 +881,7 @@ test('technician QR route creates an app-origin tracking QR', async () => {
 test('ready transition queues a Push delivery only when entering PRET', async () => {
   await startServer();
   const originalQuery = db.query;
+  const originalWhatsAppNotifyReady = whatsappNotifications.notifyReady;
   const originalVapid = {
     publicKey: process.env.VAPID_PUBLIC_KEY,
     privateKey: process.env.VAPID_PRIVATE_KEY,
@@ -853,6 +892,8 @@ test('ready transition queues a Push delivery only when entering PRET', async ()
   const appareilId = '00000000-0000-4000-8000-000000000024';
   let previousStatus = 'EN_COURS';
   let pushLookups = 0;
+  const whatsappCalls = [];
+  whatsappNotifications.notifyReady = async (...args) => { whatsappCalls.push(args); };
   process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
   process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
   process.env.VAPID_SUBJECT = 'mailto:test@example.invalid';
@@ -895,8 +936,10 @@ test('ready transition queues a Push delivery only when entering PRET', async ()
       assert.equal((await response.json()).statut, 'PRET');
     }
     assert.equal(pushLookups, 1);
+    assert.deepEqual(whatsappCalls, [[appareilId, AUTHENTICATED_TECHNICIAN.account_id]]);
   } finally {
     db.query = originalQuery;
+    whatsappNotifications.notifyReady = originalWhatsAppNotifyReady;
     for (const [key, value] of Object.entries({
       VAPID_PUBLIC_KEY: originalVapid.publicKey,
       VAPID_PRIVATE_KEY: originalVapid.privateKey,
@@ -1064,12 +1107,15 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     id: deviceId,
     nom: 'Test',
     telephone: '+243812345678',
+    email: 'client@example.com',
+    whatsapp_opt_in: true,
     type_appareil: 'TABLETTE',
     marque: 'Tecno',
     modele: 'Spark',
     panne: 'Écran cassé',
     prix_convenu: 100,
     urgent: false,
+    photo_avant: 'data:image/jpeg;base64,/9j/2Q==',
   };
   let insertedValues;
   db.query = async (sql, values = []) => {
@@ -1083,6 +1129,7 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     if (sql.startsWith('WITH client AS')) {
       insertedValues = values;
       assert.match(sql, /type_appareil/);
+      assert.match(sql, /INSERT INTO appareil_photos/);
       return {
         rows: [{ id: deviceId, client_id: '00000000-0000-4000-8000-000000000005' }],
         rowCount: 1,
@@ -1108,6 +1155,82 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     assert.equal(insertedValues[8], requestKey);
     assert.equal(insertedValues[9], AUTHENTICATED_TECHNICIAN.account_id);
     assert.equal(insertedValues[10], 'TABLETTE');
+    assert.equal(insertedValues[11], 'client@example.com');
+    assert.equal(insertedValues[12], true);
+    assert.equal(insertedValues[13], '/9j/2Q==');
+    assert.equal(insertedValues[14], true);
+  } finally {
+    db.query = originalQuery;
+  }
+});
+
+test('repair intake rejects malformed optional email and photos before database writes', async () => {
+  await startServer();
+  const originalQuery = db.query;
+  const token = crypto.randomBytes(32).toString('hex');
+  let businessQueries = 0;
+  db.query = async (sql) => {
+    if (sql.includes('sessions_techniciens')) {
+      return { rows: [{ ...AUTHENTICATED_TECHNICIAN }], rowCount: 1 };
+    }
+    businessQueries += 1;
+    throw new Error('Invalid optional contact data must be rejected before writes.');
+  };
+  const baseBody = {
+    telephone: '+243812345678',
+    marque: 'Tecno',
+    modele: 'Spark',
+    panne: 'Écran cassé',
+    prix_convenu: 10,
+    urgent: false,
+  };
+  try {
+    for (const [index, fields] of [
+      { email: 'not-an-email' },
+      { photo_avant: 'data:image/jpeg;base64,not-a-photo' },
+    ].entries()) {
+      const response = await fetch(`${baseUrl}/api/appareils`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `${SESSION_COOKIE}=${token}`,
+          'Idempotency-Key': `${index + 1}2111111-1111-4111-8111-111111111111`,
+        },
+        body: JSON.stringify({ ...baseBody, ...fields }),
+      });
+      assert.equal(response.status, 400);
+    }
+    assert.equal(businessQueries, 0);
+  } finally {
+    db.query = originalQuery;
+  }
+});
+
+test('device photos are retrieved within the authenticated workshop only', async () => {
+  await startServer();
+  const originalQuery = db.query;
+  const token = crypto.randomBytes(32).toString('hex');
+  let photoQuery;
+  db.query = async (sql, values = []) => {
+    if (sql.includes('sessions_techniciens')) {
+      return { rows: [{ ...AUTHENTICATED_TECHNICIAN }], rowCount: 1 };
+    }
+    photoQuery = { sql, values };
+    return { rows: [{ image_data: '/9j/2Q==' }], rowCount: 1 };
+  };
+  try {
+    const response = await fetch(
+      `${baseUrl}/api/appareils/00000000-0000-4000-8000-000000000003/photos/avant`,
+      { headers: { Cookie: `${SESSION_COOKIE}=${token}` } },
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data_url, 'data:image/jpeg;base64,/9j/2Q==');
+    assert.match(photoQuery.sql, /account_id = \$2/);
+    assert.deepEqual(photoQuery.values, [
+      '00000000-0000-4000-8000-000000000003',
+      AUTHENTICATED_TECHNICIAN.account_id,
+      'AVANT',
+    ]);
   } finally {
     db.query = originalQuery;
   }

@@ -28,6 +28,8 @@ CREATE TABLE clients (
     account_id UUID NOT NULL,
     nom TEXT NOT NULL DEFAULT '',
     telephone TEXT NOT NULL,
+    email TEXT,
+    whatsapp_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT clients_account_telephone_uidx UNIQUE (account_id, telephone),
     CONSTRAINT clients_id_account_uidx UNIQUE (id, account_id),
@@ -126,6 +128,19 @@ CREATE INDEX appareils_urgent_idx
     ON appareils_reparation (urgent, created_at DESC)
     WHERE archived_at IS NULL;
 
+CREATE TABLE appareil_photos (
+    appareil_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    type_photo TEXT NOT NULL CHECK (type_photo IN ('AVANT', 'APRES')),
+    image_data BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (appareil_id, type_photo),
+    CONSTRAINT appareil_photos_appareil_account_fkey
+        FOREIGN KEY (appareil_id, account_id)
+        REFERENCES appareils_reparation(id, account_id) ON DELETE CASCADE
+);
+
 CREATE TABLE actes_approbation (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     appareil_id UUID NOT NULL UNIQUE,
@@ -143,7 +158,8 @@ CREATE TABLE paiements (
     appareil_id UUID NOT NULL,
     account_id UUID NOT NULL,
     montant NUMERIC(12, 2) NOT NULL CHECK (montant > 0),
-    devise TEXT NOT NULL CHECK (devise IN ('USD', 'CDF')),
+    devise TEXT NOT NULL
+        CONSTRAINT paiements_devise_check CHECK (devise IN ('USD', 'CDF', 'EUR')),
     request_key UUID NOT NULL DEFAULT gen_random_uuid(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT paiements_account_request_key_uidx UNIQUE (account_id, request_key),

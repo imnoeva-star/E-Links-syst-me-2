@@ -47,6 +47,7 @@ app.get('/readyz', async (req, res, next) => {
          to_regclass('public.password_reset_tokens') IS NOT NULL AND
         to_regclass('public.auth_login_attempts') IS NOT NULL AND
         to_regclass('public.push_subscriptions') IS NOT NULL AND
+        to_regclass('public.appareil_photos') IS NOT NULL AND
         to_regclass('public.parametres_atelier') IS NOT NULL AND
         to_regclass('public.workshop_account_requests') IS NOT NULL AND
         EXISTS (
@@ -73,6 +74,21 @@ app.get('/readyz', async (req, res, next) => {
           SELECT 1 FROM pg_attribute
           WHERE attrelid = to_regclass('public.clients')
             AND attname = 'account_id' AND NOT attisdropped
+        ) AND
+        EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('public.clients')
+            AND attname = 'email' AND NOT attisdropped
+        ) AND
+        EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('public.clients')
+            AND attname = 'whatsapp_opt_in' AND NOT attisdropped
+        ) AND
+        EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('public.appareil_photos')
+            AND attname = 'type_photo' AND NOT attisdropped
         ) AND
         EXISTS (
           SELECT 1 FROM pg_attribute

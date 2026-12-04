@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const db = require('../db');
 const pushNotifications = require('../push-notifications');
+const whatsappNotifications = require('../whatsapp-notifications');
 const telegramMonitor = require('../telegram-monitor');
 const auth = require('./auth');
 const { hashPassword, requireTechnician } = require('../auth');
@@ -11,6 +12,7 @@ const router = express.Router();
 const STATUTS = new Set(['DEPOT', 'EN_COURS', 'PRET', 'LIVRE']);
 const DEVICE_TYPES = new Set(['TELEPHONE', 'TABLETTE', 'ORDINATEUR']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_PHOTO_BYTES = 350 * 1024;
 const CLAUSE_SORTIE =
   'Appareil testé et accepté par le client. Aucune réclamation ne sera acceptée après 48 heures.';
 const REPORT_PERIODS = {
@@ -71,6 +73,33 @@ function patchMatchesDevice(device, body) {
 
 function normalizeTelephone(value) {
   return value.trim().replace(/[\s().-]/g, '');
+}
+
+function validClientEmail(value) {
+  return value === '' ||
+    (typeof value === 'string' &&
+      value.length <= 254 &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+}
+
+function parseDevicePhoto(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (
+    typeof value !== 'string' ||
+    value.length > Math.ceil(MAX_PHOTO_BYTES * 4 / 3) + 32 ||
+    !value.startsWith('data:image/jpeg;base64,')
+  ) return undefined;
+  const encoded = value.slice('data:image/jpeg;base64,'.length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return undefined;
+  const bytes = Buffer.from(encoded, 'base64');
+  if (
+    bytes.length < 4 ||
+    bytes.length > MAX_PHOTO_BYTES ||
+    bytes[0] !== 0xff ||
+    bytes[1] !== 0xd8 ||
+    bytes[2] !== 0xff
+  ) return undefined;
+  return encoded;
 }
 
 function validDateOnly(value) {
@@ -663,7 +692,7 @@ router.get('/clients', async (req, res, next) => {
   }
   try {
     const result = await db.query(
-      `SELECT id, nom, telephone
+      `SELECT id, nom, telephone, email, whatsapp_opt_in
        FROM clients
        WHERE account_id = $2
          AND regexp_replace(telephone, '[^0-9+]', '', 'g') ILIKE $1
@@ -717,7 +746,8 @@ router.get('/reports/revenue', async (req, res, next) => {
         SELECT
           date_trunc('${period.bucket}', p.created_at AT TIME ZONE 'Africa/Kinshasa') AS bucket,
           SUM(p.montant) FILTER (WHERE p.devise = 'USD') AS usd,
-          SUM(p.montant) FILTER (WHERE p.devise = 'CDF') AS cdf
+          SUM(p.montant) FILTER (WHERE p.devise = 'CDF') AS cdf,
+          SUM(p.montant) FILTER (WHERE p.devise = 'EUR') AS eur
         FROM paiements p
         JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
         JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
@@ -738,7 +768,8 @@ router.get('/reports/revenue', async (req, res, next) => {
       SELECT
         to_char(buckets.bucket, '${period.format}') AS bucket,
         COALESCE(revenue.usd, 0) AS usd,
-        COALESCE(revenue.cdf, 0) AS cdf
+        COALESCE(revenue.cdf, 0) AS cdf,
+        COALESCE(revenue.eur, 0) AS eur
       FROM buckets
       LEFT JOIN revenue USING (bucket)
       ORDER BY buckets.bucket
@@ -815,6 +846,24 @@ router.get('/reports/personal', async (req, res, next) => {
             )
         ), 0) AS encaissements_cdf,
         COALESCE((
+          SELECT SUM(p.montant) FILTER (WHERE p.devise = 'EUR')
+          FROM paiements p
+          JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
+          JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
+          CROSS JOIN period_bounds
+          CROSS JOIN statistics_settings
+          WHERE p.account_id = $1
+            AND a.account_id = $1
+            AND a.statut = 'LIVRE'
+            AND a.archived_at IS NULL
+            AND p.created_at >= (period_bounds.start_local AT TIME ZONE 'Africa/Kinshasa')
+            AND p.created_at < (period_bounds.end_local AT TIME ZONE 'Africa/Kinshasa')
+            AND (
+              statistics_settings.start_date IS NULL OR
+              p.created_at >= (statistics_settings.start_date::timestamp AT TIME ZONE 'Africa/Kinshasa')
+            )
+        ), 0) AS encaissements_eur,
+        COALESCE((
           SELECT SUM(a.frais_usd)
           FROM appareils_reparation a
           CROSS JOIN period_bounds
@@ -839,7 +888,8 @@ router.get('/reports/personal', async (req, res, next) => {
               statistics_settings.start_date IS NULL OR
               a.frais_cdf_saisis_at >= (statistics_settings.start_date::timestamp AT TIME ZONE 'Africa/Kinshasa')
             )
-        ), 0) AS depenses_cdf
+        ), 0) AS depenses_cdf,
+        0::numeric AS depenses_eur
     `, [req.technicien.account_id]);
     const totals = result.rows[0];
     res.json({
@@ -853,6 +903,7 @@ router.get('/reports/personal', async (req, res, next) => {
         Math.round(Number(totals.encaissements_cdf) * 100) -
         Math.round(Number(totals.depenses_cdf) * 100)
       ) / 100,
+      net_eur: Math.round(Number(totals.encaissements_eur) * 100) / 100,
     });
   } catch (error) {
     next(error);
@@ -913,6 +964,24 @@ router.get('/dashboard', async (req, res, next) => {
               p.created_at >= (statistics_settings.start_date::timestamp AT TIME ZONE 'Africa/Kinshasa')
             )
         ), 0) AS chiffre_semaine_cdf,
+        COALESCE((
+          SELECT SUM(p.montant) FILTER (WHERE p.devise = 'EUR')
+          FROM paiements p
+          JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
+          JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
+          CROSS JOIN semaine
+          CROSS JOIN statistics_settings
+          WHERE a.statut = 'LIVRE'
+            AND a.account_id = $1
+            AND p.account_id = $1
+            AND a.archived_at IS NULL
+            AND p.created_at >= semaine.debut
+            AND p.created_at < semaine.fin
+            AND (
+              statistics_settings.start_date IS NULL OR
+              p.created_at >= (statistics_settings.start_date::timestamp AT TIME ZONE 'Africa/Kinshasa')
+            )
+        ), 0) AS chiffre_semaine_eur,
         COUNT(*) FILTER (WHERE statut <> 'LIVRE') AS appareils_attente,
         COUNT(*) FILTER (WHERE urgent = TRUE AND statut <> 'LIVRE') AS urgents
       FROM appareils_reparation
@@ -952,7 +1021,8 @@ router.get('/dashboard', async (req, res, next) => {
         SELECT
           (p.created_at AT TIME ZONE 'Africa/Kinshasa')::date AS jour,
           COALESCE(SUM(p.montant) FILTER (WHERE p.devise = 'USD'), 0) AS usd,
-          COALESCE(SUM(p.montant) FILTER (WHERE p.devise = 'CDF'), 0) AS cdf
+          COALESCE(SUM(p.montant) FILTER (WHERE p.devise = 'CDF'), 0) AS cdf,
+          COALESCE(SUM(p.montant) FILTER (WHERE p.devise = 'EUR'), 0) AS eur
         FROM paiements p
         JOIN appareils_reparation a ON a.id = p.appareil_id AND a.account_id = p.account_id
         JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
@@ -973,7 +1043,8 @@ router.get('/dashboard', async (req, res, next) => {
       SELECT
         to_char(jours.jour, 'YYYY-MM-DD') AS jour,
         COALESCE(paiements_journaliers.usd, 0) AS usd,
-        COALESCE(paiements_journaliers.cdf, 0) AS cdf
+        COALESCE(paiements_journaliers.cdf, 0) AS cdf,
+        COALESCE(paiements_journaliers.eur, 0) AS eur
       FROM jours
       LEFT JOIN paiements_journaliers USING (jour)
       ORDER BY jours.jour
@@ -996,7 +1067,8 @@ router.get('/offline/snapshot', async (req, res, next) => {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     transactionStarted = true;
     const clients = await client.query(
-      'SELECT id, nom, telephone FROM clients WHERE account_id = $1 ORDER BY created_at DESC',
+      `SELECT id, nom, telephone, email, whatsapp_opt_in
+       FROM clients WHERE account_id = $1 ORDER BY created_at DESC`,
       [req.technicien.account_id],
     );
     const settings = await client.query(
@@ -1005,11 +1077,22 @@ router.get('/offline/snapshot', async (req, res, next) => {
     );
     const appareils = await client.query(
       `SELECT a.*, a.updated_at::text AS updated_at,
-              c.nom AS client_nom, c.telephone,
+              c.nom AS client_nom, c.telephone, c.email, c.whatsapp_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               acte.clause, acte.valide_at, acte.signature_data,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                  AND photo.type_photo = 'AVANT'
+              ) AS has_photo_avant,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                  AND photo.type_photo = 'APRES'
+              ) AS has_photo_apres,
               totaux.total_usd AS paiements_usd,
               totaux.total_cdf AS paiements_cdf,
+              totaux.total_eur AS paiements_eur,
               CASE WHEN a.prix_devise = 'USD' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
@@ -1022,7 +1105,8 @@ router.get('/offline/snapshot', async (req, res, next) => {
        LEFT JOIN LATERAL (
          SELECT
            COALESCE(SUM(montant) FILTER (WHERE devise = 'USD'), 0) AS total_usd,
-           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf,
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'EUR'), 0) AS total_eur
          FROM paiements
          WHERE appareil_id = a.id AND account_id = a.account_id
        ) totaux ON TRUE
@@ -1096,23 +1180,36 @@ router.get('/appareils', async (req, res, next) => {
     "($2 = '' OR position(lower($2) in lower(concat_ws(' ', c.nom, c.telephone, a.marque, a.modele, a.panne))) > 0 OR ($3 <> '' AND position($3 in regexp_replace(c.telephone, '[^0-9]', '', 'g')) > 0))";
   try {
     const listSql =
-      `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom, c.telephone,
+      `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
+              c.telephone, c.email, c.whatsapp_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               totaux.total_usd AS paiements_usd,
               totaux.total_cdf AS paiements_cdf,
+              totaux.total_eur AS paiements_eur,
               CASE WHEN a.prix_devise = 'USD' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_cdf, 0)
                    ELSE NULL
-              END AS solde
+              END AS solde,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                   AND photo.type_photo = 'AVANT'
+              ) AS has_photo_avant,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                   AND photo.type_photo = 'APRES'
+              ) AS has_photo_apres
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        LEFT JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
        LEFT JOIN LATERAL (
          SELECT
            COALESCE(SUM(montant) FILTER (WHERE devise = 'USD'), 0) AS total_usd,
-           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf,
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'EUR'), 0) AS total_eur
          FROM paiements
          WHERE appareil_id = a.id AND account_id = a.account_id
        ) totaux ON TRUE
@@ -1159,29 +1256,88 @@ router.get('/appareils', async (req, res, next) => {
   }
 });
 
+router.get('/appareils/:id/photos/:type', async (req, res, next) => {
+  const photoType = String(req.params.type).toUpperCase();
+  if (!['AVANT', 'APRES'].includes(photoType)) {
+    return res.status(400).json({ erreur: 'Type de photo invalide.' });
+  }
+  try {
+    const result = await db.query(
+      `SELECT encode(image_data, 'base64') AS image_data
+       FROM appareil_photos
+       WHERE appareil_id = $1 AND account_id = $2 AND type_photo = $3`,
+      [req.params.id, req.technicien.account_id, photoType],
+    );
+    if (!result.rowCount) return res.status(404).json({ erreur: 'Photo introuvable.' });
+    res.json({
+      data_url: `data:image/jpeg;base64,${result.rows[0].image_data.replace(/\s/g, '')}`,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/appareils/:id/photos/:type', async (req, res, next) => {
+  const photoType = String(req.params.type).toUpperCase();
+  const encodedPhoto = parseDevicePhoto(req.body && req.body.image_data);
+  if (!['AVANT', 'APRES'].includes(photoType) || !encodedPhoto) {
+    return res.status(400).json({ erreur: 'Choisissez une photo JPEG valide de moins de 350 Ko.' });
+  }
+  try {
+    const result = await db.query(
+      `INSERT INTO appareil_photos
+         (appareil_id, account_id, type_photo, image_data)
+       SELECT id, account_id, $3, decode($4, 'base64')
+       FROM appareils_reparation
+       WHERE id = $1 AND account_id = $2 AND archived_at IS NULL
+       ON CONFLICT (appareil_id, type_photo)
+       DO UPDATE SET image_data = EXCLUDED.image_data, updated_at = NOW()
+       RETURNING type_photo`,
+      [req.params.id, req.technicien.account_id, photoType, encodedPhoto],
+    );
+    if (!result.rowCount) return res.status(404).json({ erreur: 'Dossier introuvable.' });
+    res.json({ type_photo: result.rows[0].type_photo, enregistre: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/appareils/:id', async (req, res, next) => {
   try {
     const result = await db.query(
-      `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom, c.telephone,
+      `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
+              c.telephone, c.email, c.whatsapp_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               acte.clause,
               acte.valide_at,
               acte.signature_data,
               totaux.total_usd AS paiements_usd,
               totaux.total_cdf AS paiements_cdf,
+              totaux.total_eur AS paiements_eur,
               CASE WHEN a.prix_devise = 'USD' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_cdf, 0)
                    ELSE NULL
-              END AS solde
+              END AS solde,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                  AND photo.type_photo = 'AVANT'
+              ) AS has_photo_avant,
+              EXISTS (
+                SELECT 1 FROM appareil_photos photo
+                WHERE photo.appareil_id = a.id AND photo.account_id = a.account_id
+                  AND photo.type_photo = 'APRES'
+              ) AS has_photo_apres
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        LEFT JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
        LEFT JOIN LATERAL (
          SELECT
            COALESCE(SUM(montant) FILTER (WHERE devise = 'USD'), 0) AS total_usd,
-           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'CDF'), 0) AS total_cdf,
+           COALESCE(SUM(montant) FILTER (WHERE devise = 'EUR'), 0) AS total_eur
          FROM paiements
          WHERE appareil_id = a.id AND account_id = a.account_id
        ) totaux ON TRUE
@@ -1198,12 +1354,19 @@ router.get('/appareils/:id', async (req, res, next) => {
 router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
   const body = req.body || {};
   const telephone = typeof body.telephone === 'string' ? normalizeTelephone(body.telephone) : '';
+  const hasEmail = Object.prototype.hasOwnProperty.call(body, 'email');
+  const email = hasEmail && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const hasWhatsappOptIn = Object.prototype.hasOwnProperty.call(body, 'whatsapp_opt_in');
   const expectedVersion = req.get('X-Record-Version');
   if (
     !validVersion(expectedVersion) ||
     typeof body.nom !== 'string' ||
     body.nom.trim().length > 80 ||
+    (hasEmail && (typeof body.email !== 'string' || !validClientEmail(email))) ||
+    (hasWhatsappOptIn && typeof body.whatsapp_opt_in !== 'boolean') ||
     !/^\+?[0-9]{7,20}$/.test(telephone) ||
+    (body.whatsapp_opt_in === true &&
+      !whatsappNotifications.isValidRecipientTelephone(telephone)) ||
     !DEVICE_TYPES.has(body.type_appareil) ||
     !isNonEmptyString(body.marque) ||
     body.marque.trim().length > 60 ||
@@ -1232,6 +1395,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     transactionStarted = true;
     const current = await client.query(
       `SELECT a.id, a.client_id, a.statut, a.updated_at::text AS updated_at,
+              c.email, c.whatsapp_opt_in,
               acte.id AS acte_id
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
@@ -1262,8 +1426,20 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
       });
     }
     await client.query(
-      'UPDATE clients SET nom = $1, telephone = $2 WHERE id = $3 AND account_id = $4',
-      [body.nom.trim(), telephone, current.rows[0].client_id, req.technicien.account_id],
+      `UPDATE clients SET nom = $1, telephone = $2,
+         email = CASE WHEN $5::boolean THEN NULLIF($6::text, '') ELSE email END,
+         whatsapp_opt_in = CASE WHEN $7::boolean THEN $8::boolean ELSE whatsapp_opt_in END
+       WHERE id = $3 AND account_id = $4`,
+      [
+        body.nom.trim(),
+        telephone,
+        current.rows[0].client_id,
+        req.technicien.account_id,
+        hasEmail,
+        email,
+        hasWhatsappOptIn,
+        body.whatsapp_opt_in === true,
+      ],
     );
     const updated = await client.query(
       `UPDATE appareils_reparation
@@ -1295,6 +1471,10 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
       ...updated.rows[0],
       client_nom: body.nom.trim(),
       telephone,
+      email: hasEmail ? email || null : current.rows[0].email,
+      whatsapp_opt_in: hasWhatsappOptIn
+        ? body.whatsapp_opt_in
+        : current.rows[0].whatsapp_opt_in,
     });
   } catch (error) {
     if (client && transactionStarted) {
@@ -1354,6 +1534,14 @@ router.post('/appareils', async (req, res, next) => {
   const body = req.body || {};
   const { id, nom = '', telephone, marque, modele = '', panne, prix_convenu = null, urgent = false } = body;
   const typeAppareil = body.type_appareil === undefined ? 'TELEPHONE' : body.type_appareil;
+  const email = body.email === undefined
+    ? ''
+    : typeof body.email === 'string'
+      ? body.email.trim().toLowerCase()
+      : null;
+  const hasWhatsappOptIn = Object.prototype.hasOwnProperty.call(body, 'whatsapp_opt_in');
+  const whatsappOptIn = hasWhatsappOptIn ? body.whatsapp_opt_in : false;
+  const photoBefore = parseDevicePhoto(body.photo_avant);
   const requestKey = req.get('Idempotency-Key');
   if (!validRequestKey(requestKey)) {
     return res.status(400).json({ erreur: 'Clé de requête invalide. Réessayez le dépôt.' });
@@ -1367,6 +1555,10 @@ router.post('/appareils', async (req, res, next) => {
     !isNonEmptyString(panne) ||
     (typeof nom !== 'string') ||
     (typeof modele !== 'string') ||
+    email === null ||
+    !validClientEmail(email) ||
+    typeof whatsappOptIn !== 'boolean' ||
+    photoBefore === undefined ||
     !DEVICE_TYPES.has(typeAppareil)
   ) {
     return res.status(400).json({ erreur: 'Type, téléphone, marque et panne sont obligatoires ou invalides.' });
@@ -1374,6 +1566,9 @@ router.post('/appareils', async (req, res, next) => {
   const normalizedTelephone = normalizeTelephone(telephone);
   if (!/^\+?[0-9]{7,20}$/.test(normalizedTelephone)) {
     return res.status(400).json({ erreur: 'Numéro de téléphone invalide.' });
+  }
+  if (whatsappOptIn && !whatsappNotifications.isValidRecipientTelephone(normalizedTelephone)) {
+    return res.status(400).json({ erreur: 'Saisissez un numéro WhatsApp au format international valide.' });
   }
   if (nom.trim().length > 80 || modele.trim().length > 100 || marque.trim().length > 60 || panne.trim().length > 500) {
     return res.status(400).json({ erreur: 'Un des champs dépasse la longueur autorisée.' });
@@ -1395,7 +1590,8 @@ router.post('/appareils', async (req, res, next) => {
 
   try {
     const prior = await db.query(
-      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone FROM appareils_reparation a
+      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email, c.whatsapp_opt_in
+       FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        WHERE a.request_key = $1 AND a.account_id = $2`,
       [requestKey, req.technicien.account_id],
@@ -1409,6 +1605,8 @@ router.post('/appareils', async (req, res, next) => {
         device.marque === marque.trim() &&
         device.modele === modele.trim() &&
         device.panne === panne.trim() &&
+        (!email || device.email === email) &&
+        (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
         device.urgent === urgent;
@@ -1418,20 +1616,37 @@ router.post('/appareils', async (req, res, next) => {
     }
     const result = await db.query(
       `WITH client AS (
-         INSERT INTO clients (account_id, nom, telephone)
-         VALUES ($10, $2, $3)
+         INSERT INTO clients (account_id, nom, telephone, email, whatsapp_opt_in)
+         VALUES ($10, $2, $3, NULLIF($12, ''), $13)
          ON CONFLICT (account_id, telephone) DO UPDATE SET nom = CASE
            WHEN EXCLUDED.nom <> '' THEN EXCLUDED.nom
            ELSE clients.nom
-         END
+         END,
+         email = COALESCE(EXCLUDED.email, clients.email),
+         whatsapp_opt_in = CASE WHEN $15::boolean
+           THEN EXCLUDED.whatsapp_opt_in ELSE clients.whatsapp_opt_in END
          RETURNING id
+       ),
+       appareil AS (
+         INSERT INTO appareils_reparation
+           (id, account_id, client_id, type_appareil, marque, modele, panne,
+            prix_convenu, urgent, request_key)
+         SELECT COALESCE($1::uuid, gen_random_uuid()), $10, client.id, $11,
+                $4, $5, $6, $7, $8, $9
+         FROM client
+         ON CONFLICT (account_id, request_key) DO NOTHING
+         RETURNING *, updated_at::text AS updated_at
+       ),
+       photo AS (
+         INSERT INTO appareil_photos (appareil_id, account_id, type_photo, image_data)
+         SELECT appareil.id, appareil.account_id, 'AVANT', decode($14, 'base64')
+         FROM appareil
+         WHERE $14::text IS NOT NULL
+         ON CONFLICT (appareil_id, type_photo)
+         DO UPDATE SET image_data = EXCLUDED.image_data, updated_at = NOW()
+         RETURNING appareil_id
        )
-       INSERT INTO appareils_reparation
-         (id, account_id, client_id, type_appareil, marque, modele, panne, prix_convenu, urgent, request_key)
-       SELECT COALESCE($1::uuid, gen_random_uuid()), $10, client.id, $11, $4, $5, $6, $7, $8, $9
-       FROM client
-       ON CONFLICT (account_id, request_key) DO NOTHING
-       RETURNING *, updated_at::text AS updated_at`,
+       SELECT * FROM appareil`,
       [
         id || null,
         String(nom).trim(),
@@ -1444,6 +1659,10 @@ router.post('/appareils', async (req, res, next) => {
         requestKey,
         req.technicien.account_id,
         typeAppareil,
+        email,
+        whatsappOptIn,
+        photoBefore,
+        hasWhatsappOptIn,
       ],
     );
     if (result.rowCount) {
@@ -1451,7 +1670,8 @@ router.post('/appareils', async (req, res, next) => {
       return res.status(201).json(result.rows[0]);
     }
     const existing = await db.query(
-      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone FROM appareils_reparation a
+      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email, c.whatsapp_opt_in
+       FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        WHERE a.request_key = $1 AND a.account_id = $2`,
       [requestKey, req.technicien.account_id],
@@ -1465,6 +1685,8 @@ router.post('/appareils', async (req, res, next) => {
         device.marque === marque.trim() &&
         device.modele === modele.trim() &&
         device.panne === panne.trim() &&
+        (!email || device.email === email) &&
+        (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
         device.urgent === urgent;
@@ -1614,6 +1836,9 @@ router.patch('/appareils/:id', async (req, res, next) => {
       pushNotifications.notifyReady(device.id).catch((error) => {
         console.error(`Échec d’envoi de l’alerte « appareil prêt » (${error.code || error.message}).`);
       });
+      whatsappNotifications.notifyReady(device.id, req.technicien.account_id).catch((error) => {
+        console.error(`Échec d’envoi du WhatsApp « appareil prêt » (${error.code || 'erreur'}).`);
+      });
     }
     res.json(device);
   } catch (error) {
@@ -1634,8 +1859,8 @@ router.post('/appareils/:id/paiements', async (req, res, next) => {
   if (Math.round(montant * 100) !== montant * 100) {
     return res.status(400).json({ erreur: 'Le paiement doit avoir au maximum deux décimales.' });
   }
-  if (!['USD', 'CDF'].includes(devise)) {
-    return res.status(400).json({ erreur: 'La devise du paiement doit être USD ou CDF.' });
+  if (!['USD', 'CDF', 'EUR'].includes(devise)) {
+    return res.status(400).json({ erreur: 'La devise du paiement doit être USD, CDF ou EUR.' });
   }
 
   let client;
