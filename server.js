@@ -4,6 +4,7 @@ const express = require('express');
 const path = require('node:path');
 const api = require('./routes/api');
 const db = require('./db');
+const telegramMonitor = require('./telegram-monitor');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -24,6 +25,10 @@ app.use((req, res, next) => {
     "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'",
   );
   next();
+});
+
+db.pool.on('error', () => {
+  void telegramMonitor.notifyServerError(503, 'DATABASE', 'connection-pool');
 });
 
 app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
@@ -119,11 +124,12 @@ app.get('/readyz', async (req, res, next) => {
   }
 });
 
-app.use(express.json({ limit: '1mb' }));
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
 });
+app.post('/api/telegram/webhook', express.json({ limit: '16kb' }), telegramMonitor.handleWebhook);
+app.use(express.json({ limit: '1mb' }));
 app.use('/api', api);
 app.use('/api', (req, res) => res.status(404).json({ erreur: 'Route API introuvable.' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -139,6 +145,7 @@ app.use((error, req, res, next) => {
 
   const code = error.code || '';
   if (code === '42P01') {
+    void telegramMonitor.notifyServerError(503, req.method, req.route && req.route.path);
     console.error('Schéma PostgreSQL absent ou incomplet.');
     return res.status(503).json({
       erreur: 'Schéma PostgreSQL absent ou incomplet. Appliquez les migrations configurées.',
@@ -150,9 +157,11 @@ app.use((error, req, res, next) => {
     code.startsWith('08') ||
     ['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', '57P01', '57P03', '53300', '53000'].includes(code)
   ) {
+    void telegramMonitor.notifyServerError(503, req.method, req.route && req.route.path);
     console.error(`Base de données indisponible (${code || 'connexion'}).`);
     return res.status(503).json({ erreur: 'Base de données momentanément indisponible. Réessayez.' });
   }
+  void telegramMonitor.notifyServerError(500, req.method, req.route && req.route.path);
   console.error(`Erreur serveur (${code || error.name || 'inconnue'}): ${error.message}`);
   res.status(500).json({ erreur: 'Erreur serveur. Réessayez.' });
 });
@@ -164,6 +173,7 @@ function startServer() {
   const host = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const server = app.listen(port, host, () => {
     console.log(`Atelier Express écoute sur le port ${port}.`);
+    void telegramMonitor.initialize();
   });
   let stopping = false;
   const shutdown = (signal) => {

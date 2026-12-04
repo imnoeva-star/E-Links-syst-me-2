@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const db = require('../db');
 const pushNotifications = require('../push-notifications');
+const telegramMonitor = require('../telegram-monitor');
 const auth = require('./auth');
 const { hashPassword, requireTechnician } = require('../auth');
 
@@ -282,6 +283,7 @@ router.post('/workshop-requests/:id/approve', requireAdmin, async (req, res, nex
     );
     await client.query('COMMIT');
     transactionStarted = false;
+    void telegramMonitor.notifyWorkshopCode(requestResult.rows[0].email, code);
     res.json({
       code,
       expires_in_seconds: 180,
@@ -346,6 +348,7 @@ router.post('/workshop-requests/:id/reissue', requireAdmin, async (req, res, nex
     );
     await client.query('COMMIT');
     transactionStarted = false;
+    void telegramMonitor.notifyWorkshopCode(requestResult.rows[0].email, code, true);
     res.json({
       code,
       expires_in_seconds: 180,
@@ -1443,7 +1446,10 @@ router.post('/appareils', async (req, res, next) => {
         typeAppareil,
       ],
     );
-    if (result.rowCount) return res.status(201).json(result.rows[0]);
+    if (result.rowCount) {
+      void telegramMonitor.notifyRepairCreated();
+      return res.status(201).json(result.rows[0]);
+    }
     const existing = await db.query(
       `SELECT a.*, a.updated_at::text AS updated_at, c.telephone FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
@@ -1601,6 +1607,9 @@ router.patch('/appareils/:id', async (req, res, next) => {
       return res.status(409).json({ erreur: 'Respectez l’ordre des étapes : dépôt, en cours, puis prêt.' });
     }
     const { previous_statut: previousStatus, ...device } = result.rows[0];
+    if (device.statut !== previousStatus) {
+      void telegramMonitor.notifyRepairStatus(device.statut);
+    }
     if (previousStatus === 'EN_COURS' && device.statut === 'PRET') {
       pushNotifications.notifyReady(device.id).catch((error) => {
         console.error(`Échec d’envoi de l’alerte « appareil prêt » (${error.code || error.message}).`);
@@ -1690,6 +1699,7 @@ router.post('/appareils/:id/paiements', async (req, res, next) => {
     if (result.rowCount) {
       await client.query('COMMIT');
       transactionStarted = false;
+      void telegramMonitor.notifyPayment();
       return res.status(201).json(result.rows[0]);
     }
     prior = await client.query(
@@ -1858,6 +1868,7 @@ router.post('/appareils/:id/approbation', async (req, res, next) => {
     }
     await client.query('COMMIT');
     transactionStarted = false;
+    void telegramMonitor.notifyRepairStatus('LIVRE');
     res.status(201).json({
       ...result.rows[0],
       statut: updated.rows[0].statut,

@@ -27,8 +27,8 @@ async function deliver(subscription, appareilId) {
     await webPush.sendNotification(
       subscription,
       JSON.stringify({
-        title: 'E-Links · Atelier Express',
-        body: 'Votre téléphone est prêt. Vous pouvez passer à l’atelier.',
+        title: 'Votre appareil est prêt à récupérer',
+        body: 'La réparation est terminée. Vous pouvez passer à l’atelier.',
         url: `/suivi?appareil=${encodeURIComponent(appareilId)}`,
       }),
       {

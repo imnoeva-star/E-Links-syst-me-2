@@ -2,22 +2,18 @@ const statusDetails = {
   DEPOT: {
     title: 'Dépôt enregistré',
     description: 'Votre appareil a bien été confié à notre atelier.',
-    progress: 0,
   },
   EN_COURS: {
     title: 'En cours',
     description: 'Notre équipe travaille actuellement sur votre appareil.',
-    progress: 1,
   },
   PRET: {
     title: 'Prêt à récupérer',
     description: 'La réparation est terminée. Vous pouvez passer à l’atelier.',
-    progress: 2,
   },
   LIVRE: {
     title: 'Appareil restitué',
     description: 'Votre appareil vous a été remis. Merci de votre confiance.',
-    progress: 3,
   },
 };
 const deviceTypeNames = {
@@ -40,6 +36,7 @@ let currentStatus = null;
 function showMessage(text, isError = false) {
   message.textContent = text;
   message.className = `tracking-message${isError ? ' is-error' : ''}`;
+  message.hidden = !text;
 }
 
 function decodeApplicationKey(value) {
@@ -67,16 +64,8 @@ async function loadTracking() {
   statusCard.dataset.status = currentStatus;
   document.querySelector('#tracking-status').textContent = status.title;
   document.querySelector('#tracking-status-description').textContent = status.description;
-  document.querySelector('#tracking-updated').textContent =
-    `Mis à jour le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(appareil.updated_at))}`;
-  document.querySelectorAll('.tracking-step').forEach((step, index) => {
-    const state = index < status.progress ? 'complete' : index === status.progress ? 'current' : 'pending';
-    step.dataset.state = state;
-    if (state === 'current') step.setAttribute('aria-current', 'step');
-    else step.removeAttribute('aria-current');
-  });
   details.classList.remove('hidden');
-  showMessage('Le suivi est à jour.');
+  showMessage('');
 
   if (currentStatus === 'PRET' || currentStatus === 'LIVRE') {
     notificationPanel.classList.add('hidden');
@@ -111,7 +100,7 @@ async function loadTracking() {
     if (subscription && Notification.permission === 'granted') {
       enableButton.classList.add('hidden');
       disableButton.classList.remove('hidden');
-      notificationCopy.textContent = 'L’alerte est activée sur cet appareil. Nous vous préviendrons quand la réparation sera prête.';
+      notificationCopy.textContent = 'La notification est activée. Vous serez prévenu dès que votre appareil sera prêt.';
     }
   } catch (error) {
     console.error('Impossible de vérifier l’abonnement Push existant.', error);
@@ -145,7 +134,7 @@ enableButton.addEventListener('click', async () => {
     if (!response.ok) throw new Error(result.erreur || 'Impossible d’activer l’alerte.');
     enableButton.classList.add('hidden');
     disableButton.classList.remove('hidden');
-    notificationCopy.textContent = 'L’alerte est activée sur cet appareil. Nous vous préviendrons quand la réparation sera prête.';
+    notificationCopy.textContent = 'La notification est activée. Vous serez prévenu dès que votre appareil sera prêt.';
     showMessage('Alerte activée sur cet appareil.');
   } catch (error) {
     showMessage(error.message || 'Impossible d’activer l’alerte.', true);

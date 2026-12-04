@@ -11,6 +11,7 @@ const {
   verifyPassword,
 } = require('../auth');
 const { passwordResetEmailConfigured, sendPasswordResetEmail } = require('../email');
+const telegramMonitor = require('../telegram-monitor');
 
 const router = express.Router();
 const dummyPasswordHash = hashPassword(crypto.randomBytes(6).toString('hex'));
@@ -283,6 +284,7 @@ router.post('/login', async (req, res, next) => {
       [rateLimitKey],
     );
     if (Number(rateLimit.rows[0] && rateLimit.rows[0].attempts) >= 8) {
+      void telegramMonitor.notifyLoginLockout();
       return res.status(429).json({ erreur: 'Trop de tentatives. Réessayez dans 15 minutes.' });
     }
 
@@ -335,6 +337,7 @@ router.post('/login', async (req, res, next) => {
     );
     await db.query('DELETE FROM sessions_techniciens WHERE expires_at <= NOW()');
     setSessionCookie(res, token, lifetimeSeconds);
+    void telegramMonitor.notifyLogin();
     res.json({
       technicien: {
         id: technician.id,

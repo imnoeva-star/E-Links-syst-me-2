@@ -302,10 +302,6 @@ button:focus-visible {
   line-height: 1.5;
 }
 
-.tracking-progress-wrap {
-  padding: 1.35rem .1rem .25rem;
-}
-
 .tracking-section-title {
   color: #0f172a;
   font-size: .9rem;
@@ -313,91 +309,15 @@ button:focus-visible {
   letter-spacing: -.01em;
 }
 
-.tracking-progress {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 1rem;
-}
-
-.tracking-step {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: .45rem;
-  color: #94a3b8;
-  font-size: .68rem;
-  font-weight: 650;
-  text-align: center;
-}
-
-.tracking-step:not(:last-child)::after {
-  position: absolute;
-  z-index: 0;
-  top: .48rem;
-  left: calc(50% + .62rem);
-  width: calc(100% - 1.25rem);
-  height: 2px;
-  background: #e2e8f0;
-  content: "";
-}
-
-.tracking-step[data-state="complete"]::after {
-  background: #14b8a6;
-}
-
-.tracking-step-marker {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  width: 1rem;
-  height: 1rem;
-  place-items: center;
-  border: 2px solid #cbd5e1;
-  border-radius: 50%;
-  background: #fff;
-}
-
-.tracking-step[data-state="complete"],
-.tracking-step[data-state="current"] {
-  color: #0f766e;
-}
-
-.tracking-step[data-state="complete"] .tracking-step-marker {
-  border-color: #0f766e;
-  background: #0f766e;
-}
-
-.tracking-step[data-state="complete"] .tracking-step-marker::after {
-  color: #fff;
-  content: "✓";
-  font-size: .58rem;
-  font-weight: 900;
-  line-height: 1;
-}
-
-.tracking-step[data-state="current"] .tracking-step-marker {
-  border-color: #0f766e;
-  box-shadow: 0 0 0 .22rem rgba(20, 184, 166, .16);
-}
-
-.tracking-updated {
-  margin-top: .8rem;
-  border-top: 1px solid #f1f5f9;
-  padding-top: .8rem;
-  color: #64748b;
-  font-size: .72rem;
-}
-
 .tracking-notification {
   display: flex;
   gap: .8rem;
   margin-top: 1.15rem;
-  border: 1px solid #99f6e4;
+  border: 2px solid #0f766e;
   border-radius: 1.15rem;
   padding: 1rem;
-  background: linear-gradient(135deg, #f0fdfa, #fff);
+  background: #f0fdfa;
+  box-shadow: 0 8px 20px -14px rgba(15, 118, 110, .8);
 }
 
 .tracking-notification-icon {

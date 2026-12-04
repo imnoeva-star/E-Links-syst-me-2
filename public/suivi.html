@@ -44,6 +44,27 @@
           </div>
         </div>
 
+        <section id="notification-panel" class="tracking-notification hidden" aria-labelledby="notification-title" aria-live="polite">
+          <span class="tracking-notification-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path>
+            </svg>
+          </span>
+          <div class="tracking-notification-content">
+            <h3 id="notification-title" class="tracking-section-title">Recevoir l’alerte de disponibilité</h3>
+            <p id="notification-copy" class="tracking-notification-copy">
+              Activez la notification pour être prévenu dès que votre appareil sera prêt.
+            </p>
+            <p id="notification-unavailable" class="tracking-notification-hint hidden"></p>
+            <button id="enable-notifications" type="button" class="tracking-enable-button">
+              Activer la notification
+            </button>
+            <button id="disable-notifications" type="button" class="tracking-disable-button hidden">
+              Désactiver l’alerte pour ce dossier
+            </button>
+          </div>
+        </section>
+
         <div id="tracking-status-card" class="tracking-status-card" data-status="DEPOT">
           <div class="tracking-status-topline">
             <span class="tracking-status-dot" aria-hidden="true"></span>
@@ -52,51 +73,6 @@
           <p id="tracking-status" class="tracking-status-title"></p>
           <p id="tracking-status-description" class="tracking-status-description"></p>
         </div>
-
-        <div class="tracking-progress-wrap">
-          <h3 class="tracking-section-title">Étapes de réparation</h3>
-          <ol id="tracking-progress" class="tracking-progress" aria-label="Progression de la réparation">
-            <li class="tracking-step" data-step="DEPOT" data-state="pending">
-              <span class="tracking-step-marker" aria-hidden="true"></span>
-              <span>Dépôt</span>
-            </li>
-            <li class="tracking-step" data-step="EN_COURS" data-state="pending">
-              <span class="tracking-step-marker" aria-hidden="true"></span>
-              <span>En cours</span>
-            </li>
-            <li class="tracking-step" data-step="PRET" data-state="pending">
-              <span class="tracking-step-marker" aria-hidden="true"></span>
-              <span>Prêt</span>
-            </li>
-            <li class="tracking-step" data-step="LIVRE" data-state="pending">
-              <span class="tracking-step-marker" aria-hidden="true"></span>
-              <span>Restitué</span>
-            </li>
-          </ol>
-        </div>
-
-        <p id="tracking-updated" class="tracking-updated"></p>
-
-        <section id="notification-panel" class="tracking-notification hidden" aria-labelledby="notification-title">
-          <span class="tracking-notification-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path>
-            </svg>
-          </span>
-          <div class="tracking-notification-content">
-            <h3 id="notification-title" class="tracking-section-title">Ne manquez pas l’alerte</h3>
-            <p id="notification-copy" class="tracking-notification-copy">
-              Activez l’alerte prioritaire avec vibration. Le son dépend des réglages de votre téléphone.
-            </p>
-            <p id="notification-unavailable" class="tracking-notification-hint hidden"></p>
-            <button id="enable-notifications" type="button" class="tracking-enable-button">
-              Activer l’alerte
-            </button>
-            <button id="disable-notifications" type="button" class="tracking-disable-button hidden">
-              Désactiver l’alerte pour ce dossier
-            </button>
-          </div>
-        </section>
       </div>
     </section>
 

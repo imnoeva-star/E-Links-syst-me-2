@@ -73,6 +73,16 @@ test('health endpoint responds without database details', async () => {
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
 });
 
+test('Telegram webhook rejects requests without its secret', async () => {
+  await startServer();
+  const response = await fetch(`${baseUrl}/api/telegram/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: { text: '/status' } }),
+  });
+  assert.equal(response.status, 401);
+});
+
 test('static app includes local production CSS and the technician login', async () => {
   await startServer();
   const page = await fetch(`${baseUrl}/`);
@@ -108,6 +118,9 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="settings-menu-link"/);
   assert.match(html, /id="statistics-start-date"/);
   assert.match(html, /id="export-data"/);
+  assert.match(html, /id="export-data-pdf"/);
+  assert.match(html, /Télécharger la sauvegarde complète \(JSON\)/);
+  assert.match(html, /Préparer le rapport imprimable \(PDF\)/);
   assert.match(html, /id="reset-data-form"/);
   assert.match(html, /id="reset-finances"/);
   assert.match(html, /id="reset-repairs"/);
@@ -183,6 +196,9 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /Dernier versement/);
   assert.match(scriptText, /\/api\/reports\/personal/);
   assert.match(scriptText, /Émettre un nouveau code/);
+  assert.match(scriptText, /Préparation de la sauvegarde…/);
+  assert.match(scriptText, /Préparation du rapport PDF…/);
+  assert.match(scriptText, /Enregistrer au format PDF/);
   assert.match(scriptText, /if \(currentOperation\.blocked\) \{\s*const reconciliation = await OfflineSync\.reconcileVersionConflict\(currentOperation\)/);
   assert.match(scriptText, /getCoalescedEvents/);
   assert.match(scriptText, /quadraticCurveTo/);
@@ -234,7 +250,15 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v36/);
+  assert.match(serviceWorkerText, /atelier-express-v39/);
+  assert.match(serviceWorkerText, /backup-report\.js/);
+  assert.match(serviceWorkerText, /backup-report\.css/);
+  assert.match(html, /src="\/backup-report\.js" defer/);
+  const reportScript = await fetch(`${baseUrl}/backup-report.js`);
+  assert.equal(reportScript.status, 200);
+  const reportCss = await fetch(`${baseUrl}/backup-report.css`);
+  assert.equal(reportCss.status, 200);
+  assert.match(reportCss.headers.get('content-type'), /text\/css/);
   assert.match(serviceWorkerText, /offline-store\.js/);
   assert.match(serviceWorkerText, /offline-sync\.js/);
   assert.match(serviceWorkerText, /icon-512\.png/);
@@ -247,18 +271,20 @@ test('static app includes local production CSS and the technician login', async 
     'utf8',
   );
   assert.match(pushSource, /urgency:\s*'high'/);
+  assert.match(pushSource, /title:\s*'Votre appareil est prêt à récupérer'/);
+  assert.match(serviceWorkerText, /tag: `atelier-express-appareil-pret-/);
   const trackingPage = await fetch(`${baseUrl}/suivi`);
   assert.equal(trackingPage.status, 200);
   const trackingHtml = await trackingPage.text();
   assert.match(trackingHtml, /Suivi de réparation/);
-  assert.match(trackingHtml, /id="tracking-progress"/);
-  assert.match(trackingHtml, /data-step="EN_COURS"/);
+  assert.doesNotMatch(trackingHtml, /tracking-progress|data-step=/);
   assert.match(trackingHtml, /id="notification-panel"/);
+  assert.ok(trackingHtml.indexOf('id="notification-panel"') < trackingHtml.indexOf('id="tracking-status-card"'));
   const trackingScript = await fetch(`${baseUrl}/suivi.js`);
   assert.equal(trackingScript.status, 200);
   const trackingScriptText = await trackingScript.text();
-  assert.match(trackingScriptText, /title:\s*'En cours'/);
   assert.match(trackingScriptText, /currentStatus === 'PRET' \|\| currentStatus === 'LIVRE'/);
+  assert.doesNotMatch(trackingScriptText, /tracking-step|showMessage\('Le suivi est à jour\.'/);
   assert.match(trackingScriptText, /PushManager/);
 });
 

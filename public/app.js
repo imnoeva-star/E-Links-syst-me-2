@@ -2040,19 +2040,45 @@ $('#settings-form').addEventListener('submit', async (event) => {
   }
 });
 
+let backupExportInProgress = false;
+
+function setBackupExportButtons(busy, activeButton = null, activeLabel = '') {
+  ['#export-data', '#export-data-pdf'].forEach((selector) => {
+    const button = $(selector);
+    const isBusy = busy && button === activeButton;
+    button.disabled = busy;
+    button.setAttribute('aria-busy', String(isBusy));
+    button.querySelector('[data-export-spinner]').classList.toggle('hidden', !isBusy);
+    button.querySelector('[data-export-label]').textContent = isBusy
+      ? activeLabel
+      : button.dataset.idleLabel;
+  });
+}
+
+async function fetchCompleteBackup() {
+  if ((await OfflineStore.getQueue()).length) {
+    throw new Error('Synchronisez les actions en attente avant de télécharger la sauvegarde.');
+  }
+  if (!navigator.onLine || state.isOffline) {
+    throw new Error('La sauvegarde nécessite une connexion Internet.');
+  }
+  return request('/api/export');
+}
+
+['#export-data', '#export-data-pdf'].forEach((selector) => {
+  const button = $(selector);
+  button.dataset.idleLabel = button.querySelector('[data-export-label]').textContent;
+});
+
 $('#export-data').addEventListener('click', async () => {
+  if (backupExportInProgress) return;
   const button = $('#export-data');
   const message = $('#export-message');
-  button.disabled = true;
+  backupExportInProgress = true;
+  setBackupExportButtons(true, button, 'Préparation de la sauvegarde…');
   message.textContent = '';
   try {
-    if ((await OfflineStore.getQueue()).length) {
-      throw new Error('Synchronisez les actions en attente avant de télécharger la sauvegarde.');
-    }
-    if (!navigator.onLine || state.isOffline) {
-      throw new Error('La sauvegarde nécessite une connexion Internet.');
-    }
-    const backup = await request('/api/export');
+    const backup = await fetchCompleteBackup();
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2066,7 +2092,54 @@ $('#export-data').addEventListener('click', async () => {
     message.textContent = error.message;
     message.className = 'mt-2 text-sm text-red-700';
   } finally {
-    button.disabled = false;
+    backupExportInProgress = false;
+    setBackupExportButtons(false);
+  }
+});
+
+$('#export-data-pdf').addEventListener('click', async () => {
+  if (backupExportInProgress) return;
+  const button = $('#export-data-pdf');
+  const message = $('#export-message');
+  const reportWindow = window.open('', '_blank');
+  if (!reportWindow) {
+    message.textContent = 'Autorisez les fenêtres contextuelles pour préparer le rapport PDF.';
+    message.className = 'mt-2 text-sm text-red-700';
+    return;
+  }
+
+  backupExportInProgress = true;
+  setBackupExportButtons(true, button, 'Préparation du rapport PDF…');
+  message.textContent = '';
+  try {
+    const backup = await fetchCompleteBackup();
+    const report = window.BackupReport.render(backup);
+    let printStarted = false;
+    const startPrint = () => {
+      if (printStarted || reportWindow.closed) return;
+      printStarted = true;
+      reportWindow.focus();
+      reportWindow.print();
+    };
+    reportWindow.addEventListener('load', () => window.setTimeout(startPrint, 150), { once: true });
+    reportWindow.document.open();
+    reportWindow.document.write(report);
+    reportWindow.document.close();
+    reportWindow.opener = null;
+    reportWindow.document.querySelector('#print-report').addEventListener('click', () => {
+      reportWindow.focus();
+      reportWindow.print();
+    });
+    window.setTimeout(startPrint, 1500);
+    message.textContent = 'Rapport prêt : dans la fenêtre d’impression, choisissez « Enregistrer au format PDF ». Pour restaurer vos données, conservez aussi la sauvegarde JSON.';
+    message.className = 'mt-2 text-sm text-teal-800';
+  } catch (error) {
+    reportWindow.close();
+    message.textContent = error.message;
+    message.className = 'mt-2 text-sm text-red-700';
+  } finally {
+    backupExportInProgress = false;
+    setBackupExportButtons(false);
   }
 });
 

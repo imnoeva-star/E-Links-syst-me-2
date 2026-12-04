@@ -1,4 +1,4 @@
-const CACHE_NAME = 'atelier-express-v36';
+const CACHE_NAME = 'atelier-express-v39';
 const APP_FILES = [
   '/',
   '/suivi',
@@ -6,6 +6,8 @@ const APP_FILES = [
   '/suivi.js',
   '/offline-store.js',
   '/offline-sync.js',
+  '/backup-report.js',
+  '/backup-report.css',
   '/e-links-intro.js',
   '/e-links-intro.css',
   '/styles.css',
@@ -50,7 +52,7 @@ self.addEventListener('push', (event) => {
       requireInteraction: true,
       renotify: true,
       silent: false,
-      tag: 'atelier-express-appareil-pret',
+      tag: `atelier-express-appareil-pret-${new URL(payload.url || '/suivi', self.location.origin).searchParams.get('appareil') || 'general'}`,
       timestamp: Date.now(),
       data: { url: payload.url || '/suivi' },
       actions: [{ action: 'open-tracking', title: 'Voir le suivi' }],
