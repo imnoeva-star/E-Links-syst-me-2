@@ -136,6 +136,7 @@ function loadPageData(page) {
 }
 
 function openMenu() {
+  if (window.matchMedia('(min-width: 1024px)').matches) return;
   const menu = $('#main-menu');
   const backdrop = $('#menu-backdrop');
   backdrop.classList.remove('hidden');
@@ -150,7 +151,40 @@ function openMenu() {
   $('#menu-close').focus();
 }
 
+const desktopMenuQuery = window.matchMedia('(min-width: 1024px)');
+
+function syncMenuForViewport() {
+  const menu = $('#main-menu');
+  const backdrop = $('#menu-backdrop');
+  const toggle = $('#menu-toggle');
+  if (desktopMenuQuery.matches) {
+    menu.classList.remove('invisible', '-translate-x-full');
+    menu.setAttribute('aria-hidden', 'false');
+    menu.inert = false;
+    menu.removeAttribute('role');
+    menu.removeAttribute('aria-modal');
+    backdrop.classList.add('hidden', 'opacity-0');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Ouvrir le menu');
+    document.body.classList.remove('overflow-hidden');
+    return;
+  }
+  menu.classList.add('invisible', '-translate-x-full');
+  menu.setAttribute('aria-hidden', 'true');
+  menu.inert = true;
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-modal', 'true');
+  backdrop.classList.add('hidden', 'opacity-0');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-label', 'Ouvrir le menu');
+  document.body.classList.remove('overflow-hidden');
+}
+
 function closeMenu(returnFocus = false) {
+  if (desktopMenuQuery.matches) {
+    syncMenuForViewport();
+    return;
+  }
   const menu = $('#main-menu');
   const backdrop = $('#menu-backdrop');
   menu.classList.add('-translate-x-full');
@@ -168,6 +202,9 @@ function closeMenu(returnFocus = false) {
   document.body.classList.remove('overflow-hidden');
   if (returnFocus) $('#menu-toggle').focus();
 }
+
+syncMenuForViewport();
+desktopMenuQuery.addEventListener('change', syncMenuForViewport);
 
 $('#menu-toggle').addEventListener('click', openMenu);
 $('#menu-close').addEventListener('click', () => closeMenu(true));
@@ -2616,6 +2653,7 @@ function closeDevice({ fromHistory = false, returnToWaiting = false } = {}) {
   if (!returnToWaiting) {
     window.scrollTo(0, deviceReturnScrollY);
     if (deviceReturnFocus && deviceReturnFocus.isConnected) deviceReturnFocus.focus();
+    else if (desktopMenuQuery.matches) $('#page-title').focus();
     else $('#menu-toggle').focus();
   }
   deviceReturnFocus = null;

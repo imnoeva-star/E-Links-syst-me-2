@@ -252,7 +252,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v42/);
+  assert.match(serviceWorkerText, /atelier-express-v43/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);

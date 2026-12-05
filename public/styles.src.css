@@ -428,6 +428,145 @@ button:focus-visible {
   touch-action: none;
 }
 
+@media (min-width: 1024px) {
+  #app-main:not(.hidden) {
+    display: grid;
+    width: min(calc(100% - 3rem), 1600px);
+    max-width: none;
+    grid-template-columns: 16rem minmax(0, 1fr);
+    grid-template-areas:
+      "header header"
+      "menu content";
+    align-items: start;
+    gap: 1.25rem 1.5rem;
+    padding: 1.5rem 0 2rem;
+  }
+
+  #app-main > header {
+    grid-area: header;
+    margin-bottom: 0;
+    border-radius: 1rem;
+    padding: 1rem 1.5rem;
+  }
+
+  #main-menu {
+    position: sticky;
+    inset: auto;
+    top: 1.5rem;
+    grid-area: menu;
+    width: auto;
+    height: calc(100vh - 3rem);
+    max-height: 60rem;
+    transform: none;
+    visibility: visible;
+    border: 1px solid #e2e8f0;
+    border-radius: 1rem;
+    box-shadow: 0 10px 28px -22px rgba(15, 23, 42, .42);
+  }
+
+  #main-menu > div:first-child {
+    margin-bottom: 1.5rem;
+  }
+
+  #app-content {
+    grid-area: content;
+    min-width: 0;
+  }
+
+  #page-dashboard:not(.hidden) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(17rem, .9fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  #page-dashboard > section:first-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 1rem;
+    margin: 0;
+  }
+
+  #page-dashboard > section:first-child > article {
+    grid-column: auto;
+    margin: 0;
+  }
+
+  #page-dashboard > section:last-child {
+    align-self: start;
+  }
+
+  #page-report:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+  }
+
+  #page-report > :nth-child(-n + 4) {
+    grid-column: 1 / -1;
+  }
+
+  #page-settings:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+  }
+
+  #page-settings > :first-child,
+  #page-settings > :nth-child(3),
+  #page-settings > :nth-child(6) {
+    grid-column: 1 / -1;
+  }
+
+  #waiting-list,
+  #archive-list,
+  #removed-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+  }
+
+  #waiting-list > *,
+  #archive-list > *,
+  #removed-list > * {
+    margin-top: 0;
+  }
+
+  #device-dialog .device-dialog-content {
+    display: grid;
+    max-width: 80rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  #device-dialog .device-dialog-content > * {
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  #device-edit-section,
+  #device-approval {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1440px) {
+  #app-main:not(.hidden) {
+    width: min(calc(100% - 4rem), 1680px);
+    grid-template-columns: 17rem minmax(0, 1fr);
+    column-gap: 2rem;
+  }
+
+  #page-dashboard:not(.hidden) {
+    grid-template-columns: minmax(0, 1.9fr) minmax(20rem, .8fr);
+    gap: 1.5rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

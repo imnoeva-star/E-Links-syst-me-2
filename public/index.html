@@ -129,26 +129,23 @@
   </main>
 
   <div id="app-shell" class="hidden">
-  <main id="app-main" class="mx-auto max-w-xl px-4 pb-10 pt-5">
+  <main id="app-main" class="mx-auto w-full max-w-none px-4 pb-10 pt-5 sm:px-6">
     <header class="mb-5 flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-br from-slate-950 via-blue-950 to-violet-950 px-4 py-4 text-white shadow-lg">
       <div class="min-w-0">
         <p class="text-xs font-bold uppercase tracking-[.2em] text-blue-200">E-Links <span class="font-medium tracking-normal text-blue-100/70">· Atelier Express</span></p>
-        <h1 id="page-title" class="mt-1 text-lg font-black tracking-tight">Tableau de bord</h1>
+        <h1 id="page-title" tabindex="-1" class="mt-1 text-lg font-black tracking-tight">Tableau de bord</h1>
       </div>
       <button id="menu-toggle" type="button" aria-label="Ouvrir le menu" aria-expanded="false"
-        aria-controls="main-menu" class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 text-white shadow-sm transition hover:bg-white/20">
+        aria-controls="main-menu" class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 text-white shadow-sm transition hover:bg-white/20 lg:hidden">
         <svg id="menu-icon" viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor"
           stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16"></path>
         </svg>
       </button>
     </header>
-    <p id="offline-status" role="status" aria-live="polite" class="mb-3 hidden rounded-lg px-3 py-2 text-sm"></p>
-    <p id="connection-message" role="status" aria-live="polite" class="mb-3 hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"></p>
-
     <button id="menu-backdrop" type="button" aria-label="Fermer le menu"
       class="fixed inset-0 z-40 hidden bg-slate-950/40 opacity-0 transition-opacity duration-200"></button>
-    <aside id="main-menu" role="dialog" aria-modal="true" aria-hidden="true" inert aria-label="Menu principal"
+    <aside id="main-menu" aria-hidden="true" inert aria-label="Menu principal"
       class="invisible fixed inset-y-0 left-0 z-50 flex w-[min(84vw,20rem)] -translate-x-full flex-col bg-white p-5 shadow-2xl transition-transform duration-300">
       <div class="mb-6 flex items-center justify-between border-b border-slate-100 pb-5">
         <div class="flex items-center gap-3">
@@ -159,7 +156,7 @@
           </div>
         </div>
         <button id="menu-close" type="button" aria-label="Fermer le menu"
-          class="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-xl">×</button>
+          class="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-xl lg:hidden">×</button>
       </div>
       <nav class="space-y-2" aria-label="Navigation principale">
         <button type="button" data-page="dashboard" class="menu-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold">
@@ -192,6 +189,10 @@
         Se déconnecter
       </button>
     </aside>
+
+    <div id="app-content" class="min-w-0">
+    <p id="offline-status" role="status" aria-live="polite" class="mb-3 hidden rounded-lg px-3 py-2 text-sm"></p>
+    <p id="connection-message" role="status" aria-live="polite" class="mb-3 hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"></p>
 
     <section id="page-dashboard" class="page-view">
       <section class="mb-5 grid grid-cols-2 gap-3" aria-label="Résumé de l'activité">
@@ -372,7 +373,8 @@
     <section id="page-new" class="page-view hidden">
       <section class="rounded-2xl bg-white p-4 shadow-sm">
         <h2 class="mb-4 text-lg font-black">Nouveau dépôt</h2>
-        <form id="intake-form" class="space-y-3">
+        <form id="intake-form" class="space-y-3 lg:grid lg:grid-cols-2 lg:gap-x-6 lg:gap-y-4 lg:space-y-0">
+          <div class="space-y-3">
           <div>
             <label for="telephone" class="mb-1 block text-sm font-semibold">Numéro WhatsApp du client</label>
             <input id="telephone" name="telephone" type="tel" inputmode="tel" autocomplete="tel" required
@@ -403,6 +405,8 @@
               <option value="AUTRE">Autre appareil</option>
             </select>
           </div>
+          </div>
+          <div class="space-y-3">
           <div>
             <label for="marque" class="mb-2 block text-sm font-semibold">Marque</label>
             <div id="brands" class="mb-2 flex flex-wrap gap-2" aria-label="Marques populaires"></div>
@@ -442,10 +446,11 @@
               <input id="urgent" type="checkbox" class="h-4 w-4 accent-amber-600"> Urgent
             </label>
           </div>
-          <button type="submit" class="w-full rounded-xl bg-blue-700 px-4 py-3 font-bold text-white active:bg-blue-800">
+          </div>
+          <button type="submit" class="w-full rounded-xl bg-blue-700 px-4 py-3 font-bold text-white active:bg-blue-800 lg:col-span-2">
             Enregistrer le dépôt
           </button>
-          <p id="form-message" role="status" class="text-sm"></p>
+          <p id="form-message" role="status" class="text-sm lg:col-span-2"></p>
         </form>
       </section>
     </section>
@@ -453,11 +458,11 @@
     <section id="page-waiting" class="page-view hidden">
       <section class="mb-4 rounded-2xl bg-white p-4 shadow-sm">
         <h2 class="mb-3 text-lg font-black">Salle d’attente</h2>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_16rem]">
           <input id="waiting-search" type="search" placeholder="Rechercher client, modèle…"
-            class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+            class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600 lg:col-span-1">
           <select id="waiting-status" aria-label="Filtrer par statut"
-            class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3">
+            class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3 lg:col-span-1">
             <option value="DEPOT" selected>Dépôt</option>
             <option value="EN_COURS">En cours</option>
             <option value="PRET">Prêt</option>
@@ -576,6 +581,7 @@
       </section>
     </section>
 
+    </div>
   </main>
 
   <section id="device-dialog" aria-labelledby="device-title" class="hidden min-h-screen bg-slate-50">
@@ -587,7 +593,7 @@
         </div>
       </header>
 
-      <div class="mx-auto w-full max-w-3xl space-y-4 p-4 pb-8 sm:p-6">
+      <div class="device-dialog-content mx-auto w-full max-w-3xl space-y-4 p-4 pb-8 sm:p-6">
         <section id="device-edit-section" class="hidden rounded-2xl border border-teal-100 bg-teal-50 p-4 shadow-sm sm:p-5">
           <h3 class="mb-3 font-black text-teal-950">Corriger les informations</h3>
           <form id="device-edit-form" class="space-y-3">
@@ -783,7 +789,7 @@
         </section>
       </div>
       <footer class="sticky bottom-0 z-10 border-t border-slate-200 bg-white/95 p-4 pb-6 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur">
-        <button id="device-save-close" type="button" class="mx-auto block w-full max-w-3xl rounded-xl bg-blue-700 px-4 py-3 font-black text-white">
+        <button id="device-save-close" type="button" class="mx-auto block w-full max-w-3xl rounded-xl bg-blue-700 px-4 py-3 font-black text-white lg:max-w-[80rem]">
           Enregistrer le dossier
         </button>
       </footer>
