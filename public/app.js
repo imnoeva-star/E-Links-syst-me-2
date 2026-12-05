@@ -14,6 +14,7 @@ const deviceTypeNames = {
   ORDINATEUR: 'Ordinateur',
   AUTRE: 'Autre appareil',
 };
+const devicePhotoFieldNames = { avant: 'before', apres: 'after' };
 const brandSuggestions = {
   TELEPHONE: {
     popular: ['Tecno', 'Infinix', 'Samsung', 'iPhone', 'Itel', 'Xiaomi'],
@@ -232,7 +233,7 @@ document.addEventListener('keydown', (event) => {
 async function saveDevicePhoto(type, form) {
   const input = form.querySelector('input[type="file"]');
   const button = form.querySelector('button[type="submit"]');
-  const message = $(`#device-photo-${type}-message`);
+  const message = $(`#device-photo-${devicePhotoFieldNames[type]}-message`);
   const file = input.files[0];
   if (!activeDeviceId || !file) {
     message.textContent = 'Prenez ou choisissez une photo avant de continuer.';
@@ -2414,8 +2415,9 @@ let deviceReturnFocus = null;
 let deviceHistoryEntry = false;
 
 async function loadDevicePhoto(device, type) {
-  const image = $(`#device-photo-${type}-preview`);
-  const empty = $(`#device-photo-${type}-empty`);
+  const fieldName = devicePhotoFieldNames[type];
+  const image = $(`#device-photo-${fieldName}-preview`);
+  const empty = $(`#device-photo-${fieldName}-empty`);
   const hasPhoto = Boolean(device[`has_photo_${type}`]);
   image.classList.toggle('hidden', !hasPhoto);
   empty.classList.toggle('hidden', hasPhoto);
