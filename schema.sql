@@ -30,6 +30,7 @@ CREATE TABLE clients (
     telephone TEXT NOT NULL,
     email TEXT,
     whatsapp_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+    email_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT clients_account_telephone_uidx UNIQUE (account_id, telephone),
     CONSTRAINT clients_id_account_uidx UNIQUE (id, account_id),
@@ -91,7 +92,7 @@ CREATE TABLE appareils_reparation (
     account_id UUID NOT NULL,
     client_id UUID NOT NULL,
     type_appareil TEXT NOT NULL DEFAULT 'TELEPHONE'
-        CONSTRAINT appareils_type_appareil_check CHECK (type_appareil IN ('TELEPHONE', 'TABLETTE', 'ORDINATEUR')),
+        CONSTRAINT appareils_type_appareil_check CHECK (type_appareil IN ('TELEPHONE', 'TABLETTE', 'ORDINATEUR', 'AUTRE')),
     marque TEXT NOT NULL,
     modele TEXT NOT NULL DEFAULT '',
     panne TEXT NOT NULL,

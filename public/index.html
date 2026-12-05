@@ -387,7 +387,11 @@
             class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
           <label class="flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-950">
             <input id="whatsapp-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-green-700">
-            <span>Le client accepte de recevoir par WhatsApp un message automatique lorsque son appareil est prêt.</span>
+            <span>Le client accepte qu’un message WhatsApp soit préparé quand l’appareil est prêt. L’envoi sera confirmé dans WhatsApp.</span>
+          </label>
+          <label class="flex items-start gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">
+            <input id="email-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-700">
+            <span>Le client accepte de recevoir un e-mail automatique quand l’appareil est prêt (SMTP requis).</span>
           </label>
           <div>
             <label for="type-appareil" class="mb-1 block text-sm font-semibold">Type d’appareil</label>
@@ -396,6 +400,7 @@
               <option value="TELEPHONE">Téléphone (smartphone ou classique)</option>
               <option value="TABLETTE">Tablette</option>
               <option value="ORDINATEUR">Ordinateur (portable ou bureau)</option>
+              <option value="AUTRE">Autre appareil</option>
             </select>
           </div>
           <div>
@@ -597,13 +602,18 @@
             </label>
             <label class="flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-950">
               <input id="edit-whatsapp-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-green-700">
-              <span>Le client accepte les messages WhatsApp lorsque son appareil est prêt.</span>
+              <span>Le client accepte qu’un message WhatsApp soit préparé lorsque l’appareil est prêt.</span>
+            </label>
+            <label class="flex items-start gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">
+              <input id="edit-email-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-700">
+              <span>Le client accepte l’e-mail automatique lorsque l’appareil est prêt.</span>
             </label>
             <label class="block text-sm font-semibold">Type d’appareil
               <select id="edit-device-type" required class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
                 <option value="TELEPHONE">Téléphone</option>
                 <option value="TABLETTE">Tablette</option>
                 <option value="ORDINATEUR">Ordinateur</option>
+                <option value="AUTRE">Autre appareil</option>
               </select>
             </label>
             <label class="block text-sm font-semibold">Marque
@@ -790,6 +800,19 @@
       <button id="save-approval" type="button" class="flex-1 rounded-xl bg-blue-700 px-3 py-3 font-bold text-white">Signer et restituer</button>
     </div>
     <p id="approval-message" role="status" class="mt-2 text-sm"></p>
+  </dialog>
+  <dialog id="ready-notification-dialog" aria-labelledby="ready-notification-title"
+    class="w-[calc(100%-2rem)] max-w-md rounded-2xl p-5 shadow-xl backdrop:bg-slate-900/50">
+    <form method="dialog">
+      <button class="float-right rounded-lg px-2 py-1 text-slate-500" aria-label="Fermer">✕</button>
+    </form>
+    <h2 id="ready-notification-title" class="text-lg font-black">Appareil prêt</h2>
+    <p id="ready-notification-device" class="my-3 text-sm text-slate-600"></p>
+    <a id="ready-whatsapp-link" target="_blank" rel="noopener noreferrer"
+      class="block rounded-xl bg-green-700 px-4 py-3 text-center font-bold text-white">
+      Ouvrir WhatsApp pour envoyer
+    </a>
+    <p class="mt-2 text-xs text-slate-500">WhatsApp ouvre un message prérempli : appuyez sur « Envoyer » pour le transmettre.</p>
   </dialog>
   </div>
 

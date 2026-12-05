@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { after, test } = require('node:test');
 const db = require('../db');
 const whatsappNotifications = require('../whatsapp-notifications');
+const emailNotifications = require('../email-notifications');
 const { app } = require('../server');
 const {
   SESSION_COOKIE,
@@ -251,7 +252,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v41/);
+  assert.match(serviceWorkerText, /atelier-express-v42/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -878,10 +879,10 @@ test('technician QR route creates an app-origin tracking QR', async () => {
   }
 });
 
-test('ready transition queues a Push delivery only when entering PRET', async () => {
+test('ready transition queues notifications only when entering PRET', async () => {
   await startServer();
   const originalQuery = db.query;
-  const originalWhatsAppNotifyReady = whatsappNotifications.notifyReady;
+  const originalEmailNotifyReady = emailNotifications.notifyReady;
   const originalVapid = {
     publicKey: process.env.VAPID_PUBLIC_KEY,
     privateKey: process.env.VAPID_PRIVATE_KEY,
@@ -892,8 +893,8 @@ test('ready transition queues a Push delivery only when entering PRET', async ()
   const appareilId = '00000000-0000-4000-8000-000000000024';
   let previousStatus = 'EN_COURS';
   let pushLookups = 0;
-  const whatsappCalls = [];
-  whatsappNotifications.notifyReady = async (...args) => { whatsappCalls.push(args); };
+  const emailCalls = [];
+  emailNotifications.notifyReady = async (...args) => { emailCalls.push(args); };
   process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
   process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
   process.env.VAPID_SUBJECT = 'mailto:test@example.invalid';
@@ -936,10 +937,10 @@ test('ready transition queues a Push delivery only when entering PRET', async ()
       assert.equal((await response.json()).statut, 'PRET');
     }
     assert.equal(pushLookups, 1);
-    assert.deepEqual(whatsappCalls, [[appareilId, AUTHENTICATED_TECHNICIAN.account_id]]);
+    assert.deepEqual(emailCalls, [[appareilId, AUTHENTICATED_TECHNICIAN.account_id]]);
   } finally {
     db.query = originalQuery;
-    whatsappNotifications.notifyReady = originalWhatsAppNotifyReady;
+    emailNotifications.notifyReady = originalEmailNotifyReady;
     for (const [key, value] of Object.entries({
       VAPID_PUBLIC_KEY: originalVapid.publicKey,
       VAPID_PRIVATE_KEY: originalVapid.privateKey,
@@ -1109,7 +1110,8 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     telephone: '+243812345678',
     email: 'client@example.com',
     whatsapp_opt_in: true,
-    type_appareil: 'TABLETTE',
+    email_opt_in: true,
+    type_appareil: 'AUTRE',
     marque: 'Tecno',
     modele: 'Spark',
     panne: 'Écran cassé',
@@ -1154,11 +1156,13 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     assert.equal(insertedValues[2], '+243812345678');
     assert.equal(insertedValues[8], requestKey);
     assert.equal(insertedValues[9], AUTHENTICATED_TECHNICIAN.account_id);
-    assert.equal(insertedValues[10], 'TABLETTE');
+    assert.equal(insertedValues[10], 'AUTRE');
     assert.equal(insertedValues[11], 'client@example.com');
     assert.equal(insertedValues[12], true);
     assert.equal(insertedValues[13], '/9j/2Q==');
     assert.equal(insertedValues[14], true);
+    assert.equal(insertedValues[15], true);
+    assert.equal(insertedValues[16], true);
   } finally {
     db.query = originalQuery;
   }

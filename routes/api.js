@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const db = require('../db');
 const pushNotifications = require('../push-notifications');
+const emailNotifications = require('../email-notifications');
 const whatsappNotifications = require('../whatsapp-notifications');
 const telegramMonitor = require('../telegram-monitor');
 const auth = require('./auth');
@@ -10,7 +11,7 @@ const { hashPassword, requireTechnician } = require('../auth');
 
 const router = express.Router();
 const STATUTS = new Set(['DEPOT', 'EN_COURS', 'PRET', 'LIVRE']);
-const DEVICE_TYPES = new Set(['TELEPHONE', 'TABLETTE', 'ORDINATEUR']);
+const DEVICE_TYPES = new Set(['TELEPHONE', 'TABLETTE', 'ORDINATEUR', 'AUTRE']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_PHOTO_BYTES = 350 * 1024;
 const CLAUSE_SORTIE =
@@ -692,7 +693,7 @@ router.get('/clients', async (req, res, next) => {
   }
   try {
     const result = await db.query(
-      `SELECT id, nom, telephone, email, whatsapp_opt_in
+      `SELECT id, nom, telephone, email, whatsapp_opt_in, email_opt_in
        FROM clients
        WHERE account_id = $2
          AND regexp_replace(telephone, '[^0-9+]', '', 'g') ILIKE $1
@@ -1067,7 +1068,7 @@ router.get('/offline/snapshot', async (req, res, next) => {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     transactionStarted = true;
     const clients = await client.query(
-      `SELECT id, nom, telephone, email, whatsapp_opt_in
+      `SELECT id, nom, telephone, email, whatsapp_opt_in, email_opt_in
        FROM clients WHERE account_id = $1 ORDER BY created_at DESC`,
       [req.technicien.account_id],
     );
@@ -1078,6 +1079,7 @@ router.get('/offline/snapshot', async (req, res, next) => {
     const appareils = await client.query(
       `SELECT a.*, a.updated_at::text AS updated_at,
               c.nom AS client_nom, c.telephone, c.email, c.whatsapp_opt_in,
+              c.email_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               acte.clause, acte.valide_at, acte.signature_data,
               EXISTS (
@@ -1181,7 +1183,7 @@ router.get('/appareils', async (req, res, next) => {
   try {
     const listSql =
       `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
-              c.telephone, c.email, c.whatsapp_opt_in,
+              c.telephone, c.email, c.whatsapp_opt_in, c.email_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               totaux.total_usd AS paiements_usd,
               totaux.total_cdf AS paiements_cdf,
@@ -1306,7 +1308,7 @@ router.get('/appareils/:id', async (req, res, next) => {
   try {
     const result = await db.query(
       `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
-              c.telephone, c.email, c.whatsapp_opt_in,
+              c.telephone, c.email, c.whatsapp_opt_in, c.email_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
               acte.clause,
               acte.valide_at,
@@ -1357,6 +1359,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
   const hasEmail = Object.prototype.hasOwnProperty.call(body, 'email');
   const email = hasEmail && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const hasWhatsappOptIn = Object.prototype.hasOwnProperty.call(body, 'whatsapp_opt_in');
+  const hasEmailOptIn = Object.prototype.hasOwnProperty.call(body, 'email_opt_in');
   const expectedVersion = req.get('X-Record-Version');
   if (
     !validVersion(expectedVersion) ||
@@ -1364,6 +1367,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     body.nom.trim().length > 80 ||
     (hasEmail && (typeof body.email !== 'string' || !validClientEmail(email))) ||
     (hasWhatsappOptIn && typeof body.whatsapp_opt_in !== 'boolean') ||
+    (hasEmailOptIn && typeof body.email_opt_in !== 'boolean') ||
     !/^\+?[0-9]{7,20}$/.test(telephone) ||
     (body.whatsapp_opt_in === true &&
       !whatsappNotifications.isValidRecipientTelephone(telephone)) ||
@@ -1395,7 +1399,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     transactionStarted = true;
     const current = await client.query(
       `SELECT a.id, a.client_id, a.statut, a.updated_at::text AS updated_at,
-              c.email, c.whatsapp_opt_in,
+              c.email, c.whatsapp_opt_in, c.email_opt_in,
               acte.id AS acte_id
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
@@ -1408,6 +1412,15 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
       await client.query('ROLLBACK');
       transactionStarted = false;
       return res.status(404).json({ erreur: 'Dossier introuvable.' });
+    }
+    if (
+      hasEmailOptIn &&
+      body.email_opt_in === true &&
+      !(hasEmail ? email : current.rows[0].email)
+    ) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(400).json({ erreur: 'Un e-mail est requis pour activer les notifications par e-mail.' });
     }
     if (
       current.rows[0].statut === 'LIVRE' ||
@@ -1428,7 +1441,8 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     await client.query(
       `UPDATE clients SET nom = $1, telephone = $2,
          email = CASE WHEN $5::boolean THEN NULLIF($6::text, '') ELSE email END,
-         whatsapp_opt_in = CASE WHEN $7::boolean THEN $8::boolean ELSE whatsapp_opt_in END
+         whatsapp_opt_in = CASE WHEN $7::boolean THEN $8::boolean ELSE whatsapp_opt_in END,
+         email_opt_in = CASE WHEN $9::boolean THEN $10::boolean ELSE email_opt_in END
        WHERE id = $3 AND account_id = $4`,
       [
         body.nom.trim(),
@@ -1439,6 +1453,8 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
         email,
         hasWhatsappOptIn,
         body.whatsapp_opt_in === true,
+        hasEmailOptIn,
+        body.email_opt_in === true,
       ],
     );
     const updated = await client.query(
@@ -1475,6 +1491,9 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
       whatsapp_opt_in: hasWhatsappOptIn
         ? body.whatsapp_opt_in
         : current.rows[0].whatsapp_opt_in,
+      email_opt_in: hasEmailOptIn
+        ? body.email_opt_in
+        : current.rows[0].email_opt_in,
     });
   } catch (error) {
     if (client && transactionStarted) {
@@ -1541,6 +1560,8 @@ router.post('/appareils', async (req, res, next) => {
       : null;
   const hasWhatsappOptIn = Object.prototype.hasOwnProperty.call(body, 'whatsapp_opt_in');
   const whatsappOptIn = hasWhatsappOptIn ? body.whatsapp_opt_in : false;
+  const hasEmailOptIn = Object.prototype.hasOwnProperty.call(body, 'email_opt_in');
+  const emailOptIn = hasEmailOptIn ? body.email_opt_in : false;
   const photoBefore = parseDevicePhoto(body.photo_avant);
   const requestKey = req.get('Idempotency-Key');
   if (!validRequestKey(requestKey)) {
@@ -1558,6 +1579,8 @@ router.post('/appareils', async (req, res, next) => {
     email === null ||
     !validClientEmail(email) ||
     typeof whatsappOptIn !== 'boolean' ||
+    (hasEmailOptIn && typeof body.email_opt_in !== 'boolean') ||
+    (emailOptIn && !email) ||
     photoBefore === undefined ||
     !DEVICE_TYPES.has(typeAppareil)
   ) {
@@ -1590,7 +1613,8 @@ router.post('/appareils', async (req, res, next) => {
 
   try {
     const prior = await db.query(
-      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email, c.whatsapp_opt_in
+      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email,
+              c.whatsapp_opt_in, c.email_opt_in
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        WHERE a.request_key = $1 AND a.account_id = $2`,
@@ -1607,6 +1631,7 @@ router.post('/appareils', async (req, res, next) => {
         device.panne === panne.trim() &&
         (!email || device.email === email) &&
         (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&
+        (!hasEmailOptIn || device.email_opt_in === emailOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
         device.urgent === urgent;
@@ -1616,15 +1641,17 @@ router.post('/appareils', async (req, res, next) => {
     }
     const result = await db.query(
       `WITH client AS (
-         INSERT INTO clients (account_id, nom, telephone, email, whatsapp_opt_in)
-         VALUES ($10, $2, $3, NULLIF($12, ''), $13)
+         INSERT INTO clients (account_id, nom, telephone, email, whatsapp_opt_in, email_opt_in)
+         VALUES ($10, $2, $3, NULLIF($12, ''), $13, $17)
          ON CONFLICT (account_id, telephone) DO UPDATE SET nom = CASE
            WHEN EXCLUDED.nom <> '' THEN EXCLUDED.nom
            ELSE clients.nom
          END,
          email = COALESCE(EXCLUDED.email, clients.email),
          whatsapp_opt_in = CASE WHEN $15::boolean
-           THEN EXCLUDED.whatsapp_opt_in ELSE clients.whatsapp_opt_in END
+           THEN EXCLUDED.whatsapp_opt_in ELSE clients.whatsapp_opt_in END,
+         email_opt_in = CASE WHEN $16::boolean
+           THEN EXCLUDED.email_opt_in ELSE clients.email_opt_in END
          RETURNING id
        ),
        appareil AS (
@@ -1663,6 +1690,8 @@ router.post('/appareils', async (req, res, next) => {
         whatsappOptIn,
         photoBefore,
         hasWhatsappOptIn,
+        hasEmailOptIn,
+        emailOptIn,
       ],
     );
     if (result.rowCount) {
@@ -1670,7 +1699,8 @@ router.post('/appareils', async (req, res, next) => {
       return res.status(201).json(result.rows[0]);
     }
     const existing = await db.query(
-      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email, c.whatsapp_opt_in
+      `SELECT a.*, a.updated_at::text AS updated_at, c.telephone, c.email,
+              c.whatsapp_opt_in, c.email_opt_in
        FROM appareils_reparation a
        JOIN clients c ON c.id = a.client_id AND c.account_id = a.account_id
        WHERE a.request_key = $1 AND a.account_id = $2`,
@@ -1687,6 +1717,7 @@ router.post('/appareils', async (req, res, next) => {
         device.panne === panne.trim() &&
         (!email || device.email === email) &&
         (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&
+        (!hasEmailOptIn || device.email_opt_in === emailOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
         device.urgent === urgent;
@@ -1836,8 +1867,8 @@ router.patch('/appareils/:id', async (req, res, next) => {
       pushNotifications.notifyReady(device.id).catch((error) => {
         console.error(`Échec d’envoi de l’alerte « appareil prêt » (${error.code || error.message}).`);
       });
-      whatsappNotifications.notifyReady(device.id, req.technicien.account_id).catch((error) => {
-        console.error(`Échec d’envoi du WhatsApp « appareil prêt » (${error.code || 'erreur'}).`);
+      emailNotifications.notifyReady(device.id, req.technicien.account_id).catch((error) => {
+        console.error(`Échec d’envoi de l’e-mail « appareil prêt » (${error.code || 'erreur'}).`);
       });
     }
     res.json(device);

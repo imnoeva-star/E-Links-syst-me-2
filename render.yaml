@@ -44,13 +44,3 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
-      - key: WHATSAPP_ACCESS_TOKEN
-        sync: false
-      - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false
-      - key: WHATSAPP_GRAPH_API_VERSION
-        sync: false
-      - key: WHATSAPP_READY_TEMPLATE_NAME
-        sync: false
-      - key: WHATSAPP_TEMPLATE_LANGUAGE
-        sync: false

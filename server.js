@@ -87,6 +87,11 @@ app.get('/readyz', async (req, res, next) => {
         ) AND
         EXISTS (
           SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('public.clients')
+            AND attname = 'email_opt_in' AND NOT attisdropped
+        ) AND
+        EXISTS (
+          SELECT 1 FROM pg_attribute
           WHERE attrelid = to_regclass('public.appareil_photos')
             AND attname = 'type_photo' AND NOT attisdropped
         ) AND
@@ -99,6 +104,12 @@ app.get('/readyz', async (req, res, next) => {
           SELECT 1 FROM pg_attribute
           WHERE attrelid = to_regclass('public.appareils_reparation')
             AND attname = 'type_appareil' AND NOT attisdropped
+        ) AND
+        EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = to_regclass('public.appareils_reparation')
+            AND conname = 'appareils_type_appareil_check'
+            AND pg_get_constraintdef(oid) LIKE '%AUTRE%'
         ) AND
         EXISTS (
           SELECT 1 FROM pg_attribute

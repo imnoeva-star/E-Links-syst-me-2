@@ -42,8 +42,12 @@ function getEmailConfig() {
   };
 }
 
-function passwordResetEmailConfigured() {
+function emailDeliveryConfigured() {
   return getEmailConfig() !== null;
+}
+
+function passwordResetEmailConfigured() {
+  return emailDeliveryConfigured();
 }
 
 async function sendPasswordResetEmail(email, token) {
@@ -72,7 +76,36 @@ async function sendPasswordResetEmail(email, token) {
   });
 }
 
+async function sendRepairReadyEmail(email, clientName, deviceName) {
+  const config = getEmailConfig();
+  if (!config) return false;
+
+  const transporter = nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    auth: config.auth,
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 10000,
+  });
+  await transporter.sendMail({
+    from: config.from,
+    to: email,
+    subject: 'Votre appareil est prêt - Atelier Express',
+    text: [
+      `Bonjour${clientName ? ` ${clientName}` : ''},`,
+      '',
+      `Votre appareil ${deviceName} est prêt à être récupéré à l’atelier.`,
+      'Merci de contacter l’atelier pour organiser la restitution.',
+    ].join('\n'),
+  });
+  return true;
+}
+
 module.exports = {
+  emailDeliveryConfigured,
   passwordResetEmailConfigured,
   sendPasswordResetEmail,
+  sendRepairReadyEmail,
 };

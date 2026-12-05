@@ -12,6 +12,7 @@ const deviceTypeNames = {
   TELEPHONE: 'Téléphone',
   TABLETTE: 'Tablette',
   ORDINATEUR: 'Ordinateur',
+  AUTRE: 'Autre appareil',
 };
 const brandSuggestions = {
   TELEPHONE: {
@@ -36,6 +37,7 @@ const brandSuggestions = {
       'Lenovo', 'Microsoft Surface', 'MSI', 'Samsung', 'Toshiba', 'Xiaomi',
     ],
   },
+  AUTRE: { popular: [], all: [] },
 };
 const state = {
   approvalId: null,
@@ -594,12 +596,14 @@ async function offlineRequest(url, options = {}) {
     const typeAppareil = body.type_appareil || 'TELEPHONE';
     const requestKey = headers.get('Idempotency-Key');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey || '') ||
-        !['TELEPHONE', 'TABLETTE', 'ORDINATEUR'].includes(typeAppareil) ||
+        !['TELEPHONE', 'TABLETTE', 'ORDINATEUR', 'AUTRE'].includes(typeAppareil) ||
         typeof body.telephone !== 'string' ||
         typeof body.marque !== 'string' || typeof body.panne !== 'string' ||
         typeof body.nom !== 'string' || typeof body.modele !== 'string' ||
         (body.email !== undefined && typeof body.email !== 'string') ||
         (body.whatsapp_opt_in !== undefined && typeof body.whatsapp_opt_in !== 'boolean') ||
+        (body.email_opt_in !== undefined && typeof body.email_opt_in !== 'boolean') ||
+        (body.email_opt_in === true && (!body.email || !body.email.trim())) ||
         (body.photo_avant !== undefined && body.photo_avant !== null &&
           (typeof body.photo_avant !== 'string' ||
             body.photo_avant.length > 465000 ||
@@ -624,6 +628,7 @@ async function offlineRequest(url, options = {}) {
         telephone,
         email: body.email || null,
         whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        email_opt_in: Boolean(body.email_opt_in),
         pending_sync: true,
       };
     } else {
@@ -632,6 +637,7 @@ async function offlineRequest(url, options = {}) {
         nom: body.nom || client.nom,
         email: body.email || client.email || null,
         whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        email_opt_in: Boolean(body.email_opt_in),
         pending_sync: true,
       };
     }
@@ -643,6 +649,7 @@ async function offlineRequest(url, options = {}) {
       telephone,
       email: body.email || client.email || null,
       whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+      email_opt_in: Boolean(body.email_opt_in),
       type_appareil: typeAppareil,
       marque: body.marque,
       modele: body.modele || '',
@@ -845,6 +852,7 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
         telephone,
         email: body.email || null,
         whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        email_opt_in: Boolean(body.email_opt_in),
       };
     } else {
       client = {
@@ -852,6 +860,7 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
         nom: body.nom || client.nom,
         email: body.email || client.email || null,
         whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+        email_opt_in: Boolean(body.email_opt_in),
       };
     }
     await OfflineStore.write('clients', client);
@@ -866,6 +875,7 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
       telephone,
       email: body.email || client.email || null,
       whatsapp_opt_in: Boolean(body.whatsapp_opt_in),
+      email_opt_in: Boolean(body.email_opt_in),
       photo_avant_data: body.photo_avant || existing?.photo_avant_data || null,
       has_photo_avant: Boolean(body.photo_avant || existing?.has_photo_avant),
       pending_sync: false,
@@ -1845,6 +1855,7 @@ function makeStatusSelect(device) {
   });
   select.addEventListener('change', async () => {
     const nextStatus = select.value;
+    const wasOnline = navigator.onLine;
     try {
       await request(`/api/appareils/${device.id}`, {
         method: 'PATCH',
@@ -1856,11 +1867,27 @@ function makeStatusSelect(device) {
       select.value = device.statut;
       return;
     }
+    if (nextStatus === 'PRET' && wasOnline) showReadyNotification(device);
     $('#waiting-status').value = nextStatus;
     waitingPage = 1;
     Promise.all([loadDevices('waiting'), loadDashboard()]).catch(showConnectionError);
   });
   return select;
+}
+
+function showReadyNotification(device) {
+  if (!device.whatsapp_opt_in) return;
+  const digits = String(device.telephone || '').replace(/\D/g, '');
+  const recipient = digits.startsWith('0') ? `243${digits.slice(1)}` : digits;
+  if (!/^[1-9]\d{7,14}$/.test(recipient)) return;
+
+  const deviceName = `${device.marque} ${device.modele}`.trim();
+  const greeting = device.client_nom ? `Bonjour ${device.client_nom}, ` : 'Bonjour, ';
+  const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier.`;
+  $('#ready-notification-device').textContent = `${deviceName} · ${device.client_nom || 'Client'}`;
+  $('#ready-whatsapp-link').href =
+    `https://wa.me/${recipient}?text=${encodeURIComponent(message)}`;
+  $('#ready-notification-dialog').showModal();
 }
 
 function renderDeviceList(listId, devices, archived, search, removed = false) {
@@ -2411,6 +2438,7 @@ async function openDevice(id, trigger = null) {
     $('#edit-client-phone').value = device.telephone || '';
     $('#edit-client-email').value = device.email || '';
     $('#edit-whatsapp-opt-in').checked = Boolean(device.whatsapp_opt_in);
+    $('#edit-email-opt-in').checked = Boolean(device.email_opt_in);
     $('#edit-device-type').value = device.type_appareil || 'TELEPHONE';
     $('#edit-device-brand').value = device.marque || '';
     $('#edit-device-model').value = device.modele || '';
@@ -2520,6 +2548,7 @@ $('#device-edit-form').addEventListener('submit', async (event) => {
     telephone: $('#edit-client-phone').value.trim(),
     email: $('#edit-client-email').value.trim(),
     whatsapp_opt_in: $('#edit-whatsapp-opt-in').checked,
+    email_opt_in: $('#edit-email-opt-in').checked,
     type_appareil: $('#edit-device-type').value,
     marque: $('#edit-device-brand').value.trim(),
     modele: $('#edit-device-model').value.trim(),
@@ -2750,6 +2779,7 @@ $('#telephone').addEventListener('input', () => {
       }
       $('#client-email').value = clients[0].email || '';
       $('#whatsapp-opt-in').checked = Boolean(clients[0].whatsapp_opt_in);
+      $('#email-opt-in').checked = Boolean(clients[0].email_opt_in);
       autoFilledClientContact = true;
     } catch (error) {
       console.error(error);
@@ -2762,12 +2792,14 @@ $('#telephone').addEventListener('input', () => {
   if (autoFilledClientContact) {
     $('#client-email').value = '';
     $('#whatsapp-opt-in').checked = false;
+    $('#email-opt-in').checked = false;
     autoFilledClientContact = false;
   }
 });
 $('#nom').addEventListener('input', () => { autoFilledClientName = false; });
 $('#client-email').addEventListener('input', () => { autoFilledClientContact = false; });
 $('#whatsapp-opt-in').addEventListener('change', () => { autoFilledClientContact = false; });
+$('#email-opt-in').addEventListener('change', () => { autoFilledClientContact = false; });
 
 let submittingIntake = false;
 let intakePhotoProcessing = false;
@@ -2840,6 +2872,7 @@ intakeForm.addEventListener('submit', async (event) => {
     nom: $('#nom').value.trim(),
     email: $('#client-email').value.trim(),
     whatsapp_opt_in: $('#whatsapp-opt-in').checked,
+    email_opt_in: $('#email-opt-in').checked,
     type_appareil: $('#type-appareil').value,
     marque: $('#marque').value,
     modele: $('#modele').value.trim(),
