@@ -379,7 +379,12 @@
             <label for="telephone" class="mb-1 block text-sm font-semibold">Numéro WhatsApp du client</label>
             <input id="telephone" name="telephone" type="tel" inputmode="tel" autocomplete="tel" required
               placeholder="+243… (recommandé)" class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
-            <div id="client-match" class="mt-1 hidden rounded-lg bg-teal-50 p-2 text-sm text-teal-900"></div>
+            <div id="client-match" class="mt-1 hidden rounded-lg bg-teal-50 p-2 text-sm text-teal-900">
+              <span id="client-match-message"></span>
+              <button id="use-known-client-name" type="button" class="ml-1 hidden font-bold underline">
+                Utiliser ce nom
+              </button>
+            </div>
           </div>
           <input id="nom" name="nom" type="text" placeholder="Nom du client (facultatif)"
             class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
@@ -433,8 +438,12 @@
             <label for="intake-photo-before" class="block text-sm font-semibold">Photo avant réparation (facultatif)</label>
             <input id="intake-photo-before" type="file" accept="image/*" capture="environment"
               class="mt-2 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-800">
-            <img id="intake-photo-preview" alt="Aperçu de la photo avant réparation"
-              class="mt-3 hidden max-h-56 w-full rounded-lg object-contain">
+            <button id="intake-photo-viewer" type="button" data-photo-viewer data-photo-label="Avant réparation"
+              aria-label="Agrandir l’aperçu de la photo avant réparation"
+              class="mt-3 hidden w-full rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+              <img id="intake-photo-preview" alt="Aperçu de la photo avant réparation"
+                class="max-h-56 w-full rounded-lg object-contain">
+            </button>
             <p id="intake-photo-message" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
           </div>
           <div class="grid grid-cols-[1fr_auto] gap-3">
@@ -591,6 +600,8 @@
           <h2 id="device-title" tabindex="-1" class="truncate text-lg font-black sm:text-xl">Fiche appareil</h2>
           <p id="device-client" class="truncate text-sm text-slate-500"></p>
         </div>
+        <button id="device-close" type="button" aria-label="Fermer le dossier"
+          class="shrink-0 rounded-lg bg-slate-100 px-3 py-2 text-lg font-bold text-slate-700">×</button>
       </header>
 
       <div class="device-dialog-content mx-auto w-full max-w-3xl space-y-4 p-4 pb-8 sm:p-6">
@@ -657,9 +668,9 @@
             <div><dt class="text-slate-500">Type</dt><dd id="device-type" class="mt-1 font-semibold"></dd></div>
             <div><dt class="text-slate-500">Panne signalée</dt><dd id="device-fault" class="mt-1 font-semibold"></dd></div>
             <div><dt class="text-slate-500">Statut</dt><dd id="device-status" class="mt-1 font-semibold"></dd></div>
-            <div><dt class="text-slate-500">Priorité</dt><dd id="device-priority" class="mt-1 font-semibold"></dd></div>
-            <div><dt class="text-slate-500">Dépôt enregistré</dt><dd id="device-created" class="mt-1 font-semibold"></dd></div>
-            <div><dt class="text-slate-500">Dernière mise à jour</dt><dd id="device-updated" class="mt-1 font-semibold"></dd></div>
+            <div id="device-priority-row"><dt class="text-slate-500">Priorité</dt><dd id="device-priority" class="mt-1 font-semibold"></dd></div>
+            <div id="device-created-row"><dt class="text-slate-500">Dépôt enregistré</dt><dd id="device-created" class="mt-1 font-semibold"></dd></div>
+            <div id="device-updated-row"><dt class="text-slate-500">Dernière mise à jour</dt><dd id="device-updated" class="mt-1 font-semibold"></dd></div>
             <div id="device-price-row"><dt class="text-slate-500">Prix convenu</dt><dd id="device-price" class="mt-1 font-semibold"></dd></div>
           </dl>
         </section>
@@ -669,26 +680,38 @@
           <div class="grid gap-4 sm:grid-cols-2">
             <form id="device-photo-before-form" class="space-y-2">
               <label for="device-photo-before" class="block text-sm font-semibold">Avant réparation</label>
-              <img id="device-photo-before-preview" alt="Appareil avant réparation"
-                class="hidden max-h-56 w-full rounded-lg bg-slate-50 object-contain">
+              <button id="device-photo-before-viewer" type="button" data-photo-viewer data-photo-label="Avant réparation"
+                aria-label="Agrandir la photo avant réparation"
+                class="hidden w-full overflow-hidden rounded-lg bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+                <img id="device-photo-before-preview" alt="Appareil avant réparation"
+                  class="max-h-56 w-full object-contain">
+              </button>
               <p id="device-photo-before-empty" class="text-xs text-slate-500">Aucune photo avant enregistrée.</p>
-              <input id="device-photo-before" type="file" accept="image/*" capture="environment"
-                class="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-2 file:py-2 file:font-semibold file:text-blue-800">
-              <button type="submit" class="w-full rounded-xl bg-blue-700 px-3 py-2 text-sm font-bold text-white">Enregistrer la photo avant</button>
-              <p id="device-photo-before-message" role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+              <div id="device-photo-before-controls" class="space-y-2">
+                <input id="device-photo-before" type="file" accept="image/*" capture="environment"
+                  class="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-2 file:py-2 file:font-semibold file:text-blue-800">
+                <button type="submit" class="w-full rounded-xl bg-blue-700 px-3 py-2 text-sm font-bold text-white">Enregistrer la photo avant</button>
+                <p id="device-photo-before-message" role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+              </div>
             </form>
             <form id="device-photo-after-form" class="space-y-2">
               <label for="device-photo-after" class="block text-sm font-semibold">Après réparation</label>
-              <img id="device-photo-after-preview" alt="Appareil après réparation"
-                class="hidden max-h-56 w-full rounded-lg bg-slate-50 object-contain">
+              <button id="device-photo-after-viewer" type="button" data-photo-viewer data-photo-label="Après réparation"
+                aria-label="Agrandir la photo après réparation"
+                class="hidden w-full overflow-hidden rounded-lg bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+                <img id="device-photo-after-preview" alt="Appareil après réparation"
+                  class="max-h-56 w-full object-contain">
+              </button>
               <p id="device-photo-after-empty" class="text-xs text-slate-500">Aucune photo après enregistrée.</p>
-              <input id="device-photo-after" type="file" accept="image/*" capture="environment"
-                class="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-2 file:py-2 file:font-semibold file:text-blue-800">
-              <button type="submit" class="w-full rounded-xl bg-blue-700 px-3 py-2 text-sm font-bold text-white">Enregistrer la photo après</button>
-              <p id="device-photo-after-message" role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+              <div id="device-photo-after-controls" class="space-y-2">
+                <input id="device-photo-after" type="file" accept="image/*" capture="environment"
+                  class="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-2 file:py-2 file:font-semibold file:text-blue-800">
+                <button type="submit" class="w-full rounded-xl bg-blue-700 px-3 py-2 text-sm font-bold text-white">Enregistrer la photo après</button>
+                <p id="device-photo-after-message" role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+              </div>
             </form>
           </div>
-          <p class="mt-3 text-xs text-slate-500">Les photos sont réduites avant envoi et conservées avec le dossier.</p>
+          <p id="device-photo-guidance" class="mt-3 text-xs text-slate-500">Choisissez une photo puis confirmez son enregistrement. Les photos sont réduites avant envoi.</p>
         </section>
 
         <section class="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
@@ -697,7 +720,7 @@
             <p><span class="block text-slate-500">Reçu en USD</span><strong id="device-paid-usd"></strong></p>
             <p><span class="block text-slate-500">Reçu en FC</span><strong id="device-paid-cdf"></strong></p>
             <p><span class="block text-slate-500">Reçu en EUR</span><strong id="device-paid-eur"></strong></p>
-            <p><span class="block text-slate-500">Solde restant</span><strong id="device-balance"></strong></p>
+            <p id="device-balance-row"><span class="block text-slate-500">Solde restant</span><strong id="device-balance"></strong></p>
           </div>
         </section>
 
@@ -744,41 +767,6 @@
           </section>
         </form>
 
-        <form id="expense-form" class="space-y-3 rounded-2xl border border-amber-100 bg-amber-50 p-4 shadow-sm sm:p-5">
-          <div>
-            <h3 class="font-black text-amber-950">Pièces de cette réparation</h3>
-            <p class="mt-1 text-xs text-amber-900">Saisissez le total cumulé des pièces dans chaque devise. Les montants restent séparés, sans conversion.</p>
-          </div>
-          <div id="expense-entry" class="space-y-3">
-            <div class="grid grid-cols-2 gap-2">
-              <label class="text-xs font-semibold text-amber-950">Pièces USD $
-                <input id="device-expense-usd" type="number" min="0" max="9999999999.99" step="0.01"
-                  inputmode="decimal" placeholder="0,00" aria-label="Total cumulé des pièces en dollars"
-                  class="mt-1 w-full rounded-xl border border-amber-200 bg-white px-3 py-3 text-sm">
-              </label>
-              <label class="text-xs font-semibold text-amber-950">Pièces FC
-                <input id="device-expense-cdf" type="number" min="0" max="9999999999.99" step="0.01"
-                  inputmode="decimal" placeholder="0" aria-label="Total cumulé des pièces en francs congolais"
-                  class="mt-1 w-full rounded-xl border border-amber-200 bg-white px-3 py-3 text-sm">
-              </label>
-            </div>
-            <button type="submit" class="w-full rounded-xl bg-blue-700 px-3 py-3 font-bold text-white">Enregistrer les pièces</button>
-            <p id="expense-message" role="status" class="text-sm"></p>
-          </div>
-          <section id="expense-receipt" class="hidden rounded-xl border border-amber-200 bg-white p-3 text-amber-950" role="status" aria-live="polite">
-            <div class="flex items-start gap-3">
-              <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-700 text-white" aria-hidden="true">
-                <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </span>
-              <div>
-                <p class="font-black">Pièces enregistrées</p>
-                <p id="expense-receipt-summary" class="mt-1 text-sm"></p>
-              </div>
-            </div>
-            <button id="expense-edit" type="button" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Modifier les pièces</button>
-          </section>
-        </form>
-
         <section id="device-approval" class="hidden rounded-2xl bg-white p-4 shadow-sm sm:p-5">
           <h3 class="mb-3 font-black">Acte de restitution et signature</h3>
           <p id="device-approval-clause" class="text-sm text-slate-700"></p>
@@ -794,6 +782,20 @@
         </button>
       </footer>
   </section>
+
+  <dialog id="photo-lightbox" aria-labelledby="photo-lightbox-title"
+    class="photo-lightbox fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-slate-950/95 p-4 text-white backdrop:bg-slate-950/90">
+    <div class="flex h-full flex-col">
+      <header class="flex items-center justify-between gap-4">
+        <h2 id="photo-lightbox-title" class="font-bold">Photo de l’appareil</h2>
+        <button id="photo-lightbox-close" type="button" aria-label="Fermer la photo"
+          class="rounded-full bg-white/15 px-4 py-2 text-2xl font-bold text-white">×</button>
+      </header>
+      <div id="photo-lightbox-stage" class="grid min-h-0 flex-1 place-items-center">
+        <img id="photo-lightbox-image" alt="" class="max-h-full max-w-full object-contain">
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="approval-dialog" class="w-[calc(100%-2rem)] max-w-md rounded-2xl p-5 shadow-xl backdrop:bg-slate-900/50">
     <form method="dialog"><button class="float-right rounded-lg px-2 py-1 text-slate-500" aria-label="Fermer">✕</button></form>
@@ -818,6 +820,11 @@
       class="block rounded-xl bg-green-700 px-4 py-3 text-center font-bold text-white">
       Ouvrir WhatsApp pour envoyer
     </a>
+    <button id="ready-copy-message" type="button"
+      class="mt-2 w-full rounded-xl bg-slate-900 px-4 py-3 font-bold text-white">
+      Copier le message &amp; lien de suivi
+    </button>
+    <p id="ready-copy-message-status" role="status" aria-live="polite" class="mt-2 text-sm"></p>
     <p class="mt-2 text-xs text-slate-500">WhatsApp ouvre un message prérempli : appuyez sur « Envoyer » pour le transmettre.</p>
   </dialog>
   </div>

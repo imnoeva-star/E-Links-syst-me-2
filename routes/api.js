@@ -1271,6 +1271,12 @@ router.get('/appareils/:id/photos/:type', async (req, res, next) => {
       [req.params.id, req.technicien.account_id, photoType],
     );
     if (!result.rowCount) return res.status(404).json({ erreur: 'Photo introuvable.' });
+    if (req.query.format === 'raw') {
+      return res
+        .type('image/jpeg')
+        .set('Cache-Control', 'private, no-store')
+        .send(Buffer.from(result.rows[0].image_data.replace(/\s/g, ''), 'base64'));
+    }
     res.json({
       data_url: `data:image/jpeg;base64,${result.rows[0].image_data.replace(/\s/g, '')}`,
     });
@@ -1291,13 +1297,31 @@ router.put('/appareils/:id/photos/:type', async (req, res, next) => {
          (appareil_id, account_id, type_photo, image_data)
        SELECT id, account_id, $3, decode($4, 'base64')
        FROM appareils_reparation
-       WHERE id = $1 AND account_id = $2 AND archived_at IS NULL
+       WHERE id = $1 AND account_id = $2 AND archived_at IS NULL AND statut <> 'LIVRE'
+         AND NOT EXISTS (
+           SELECT 1 FROM actes_approbation acte
+           WHERE acte.appareil_id = appareils_reparation.id
+             AND acte.account_id = appareils_reparation.account_id
+         )
        ON CONFLICT (appareil_id, type_photo)
        DO UPDATE SET image_data = EXCLUDED.image_data, updated_at = NOW()
        RETURNING type_photo`,
       [req.params.id, req.technicien.account_id, photoType, encodedPhoto],
     );
-    if (!result.rowCount) return res.status(404).json({ erreur: 'Dossier introuvable.' });
+    if (!result.rowCount) {
+      const current = await db.query(
+        `SELECT a.statut,
+                EXISTS (
+                  SELECT 1 FROM actes_approbation acte
+                  WHERE acte.appareil_id = a.id AND acte.account_id = a.account_id
+                ) AS acte_valide
+         FROM appareils_reparation a
+         WHERE a.id = $1 AND a.account_id = $2 AND a.archived_at IS NULL`,
+        [req.params.id, req.technicien.account_id],
+      );
+      if (!current.rowCount) return res.status(404).json({ erreur: 'Dossier introuvable.' });
+      return res.status(409).json({ erreur: 'Un dossier signé ou livré ne peut plus recevoir de photos.' });
+    }
     res.json({ type_photo: result.rows[0].type_photo, enregistre: true });
   } catch (error) {
     next(error);

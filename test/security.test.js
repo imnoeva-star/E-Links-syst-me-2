@@ -130,7 +130,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="removed-list"/);
   assert.match(html, /id="app-main"/);
   assert.match(html, /id="device-dialog" aria-labelledby="device-title" class="hidden min-h-screen/);
-  assert.doesNotMatch(html, /id="device-close"|Fermer le dossier/);
+  assert.match(html, /id="device-close"[^>]*aria-label="Fermer le dossier"/);
   assert.match(html, /id="device-save-close"/);
   assert.match(html, /id="device-save-close"[^>]*bg-blue-700/);
   assert.match(html, /id="save-approval"[^>]*bg-blue-700/);
@@ -142,18 +142,20 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="type-appareil"/);
   assert.match(html, /id="brand-suggestions"/);
   assert.match(html, /id="personal-net-usd"/);
-  assert.match(html, /id="device-expense-usd"/);
-  assert.match(html, /id="device-expense-cdf"/);
+  assert.match(html, /id="device-photo-before-viewer"[^>]*data-photo-viewer/);
+  assert.match(html, /id="device-photo-after-viewer"[^>]*data-photo-viewer/);
+  assert.match(html, /id="photo-lightbox"/);
+  assert.doesNotMatch(html, /Pièces de cette réparation|device-expense|expense-form|expense-receipt/);
   assert.match(html, /id="device-approval-clause"/);
   assert.match(html, /id="device-signature"/);
   assert.match(html, /id="device-price-row"/);
   assert.match(html, /id="device-payments-section"/);
   assert.match(html, /id="payment-receipt"/);
   assert.match(html, /id="payment-add-another"/);
-  assert.match(html, /id="expense-receipt"/);
-  assert.match(html, /id="expense-edit"/);
   assert.doesNotMatch(html, /Historique de la réparation|Pièces et frais|imprimer/i);
   assert.match(html, /id="device-qr-section"/);
+  assert.match(html, /id="ready-copy-message"/);
+  assert.match(html, /id="use-known-client-name"/);
   assert.doesNotMatch(html, /id="device-summary"|Reste sur le prix convenu/);
   assert.ok(html.indexOf('id="device-approval"') > html.indexOf('id="payment-form"'));
   assert.match(html, /id="prix"[^>]*required/);
@@ -186,12 +188,20 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /const isAuthRequest = url === '\/api\/auth\/setup' \|\| url\.startsWith\('\/api\/auth\/'\)/);
   assert.match(scriptText, /Connexion Internet requise pour créer ou ouvrir un compte/);
   assert.match(scriptText, /function resetIntakeForm\(\)/);
-  assert.match(scriptText, /const isDelivered = device\.statut === 'LIVRE' \|\| Boolean\(device\.acte_valide\)/);
+  assert.match(scriptText, /const isReadOnly = device\.statut === 'LIVRE' \|\| Boolean\(device\.acte_valide\)/);
+  assert.match(scriptText, /device-photo-before-controls'\)\.classList\.toggle\('hidden', isReadOnly\)/);
+  assert.match(scriptText, /payment-form'\)\.classList\.toggle\('hidden', isReadOnly\)/);
   assert.doesNotMatch(scriptText, /device-archive-button|device-repair-history/);
   assert.match(scriptText, /device-payments-section'\)\.classList\.remove\('hidden'\)/);
-  assert.match(scriptText, /device-qr-section'\)\.classList\.toggle\('hidden', isDelivered\)/);
-  assert.match(scriptText, /expense-form'\)\.classList\.toggle\('hidden', isDelivered && !hasExpenses\)/);
-  assert.match(scriptText, /device-save-close'\)\.classList\.toggle\('hidden', isDelivered\)/);
+  assert.match(scriptText, /device-qr-section'\)\.classList\.toggle\('hidden', isReadOnly\)/);
+  assert.match(scriptText, /device-save-close'\)\.classList\.toggle\('hidden', isReadOnly\)/);
+  assert.match(scriptText, /'#device-priority-row', '#device-created-row', '#device-updated-row'/);
+  assert.match(scriptText, /addDevicePhotoThumbnails/);
+  assert.match(scriptText, /state\.readyNotificationMessage = message/);
+  assert.match(scriptText, /Numéro déjà enregistré sous :/);
+  assert.match(scriptText, /Reste à payer : \$\{device\.solde === null/);
+  assert.match(scriptText, /updateVisibleDeviceCard\(device\)/);
+  assert.doesNotMatch(scriptText, /device-expense|expense-form/);
   assert.match(scriptText, /await syncPendingOperations\(\)/);
   assert.match(scriptText, /approval\?\.statut !== 'LIVRE'/);
   assert.match(scriptText, /await Promise\.all\(\[loadDevices\('archive'\), loadDashboard\(\)\]\)/);
@@ -254,7 +264,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v44/);
+  assert.match(serviceWorkerText, /atelier-express-v45/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -1237,8 +1247,134 @@ test('device photos are retrieved within the authenticated workshop only', async
       AUTHENTICATED_TECHNICIAN.account_id,
       'AVANT',
     ]);
+    const rawResponse = await fetch(
+      `${baseUrl}/api/appareils/00000000-0000-4000-8000-000000000003/photos/apres?format=raw`,
+      { headers: { Cookie: `${SESSION_COOKIE}=${token}` } },
+    );
+    assert.equal(rawResponse.status, 200);
+    assert.match(rawResponse.headers.get('content-type'), /image\/jpeg/);
+    assert.equal(rawResponse.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(
+      Buffer.from(await rawResponse.arrayBuffer()),
+      Buffer.from('/9j/2Q==', 'base64'),
+    );
+    assert.deepEqual(photoQuery.values, [
+      '00000000-0000-4000-8000-000000000003',
+      AUTHENTICATED_TECHNICIAN.account_id,
+      'APRES',
+    ]);
   } finally {
     db.query = originalQuery;
+  }
+});
+
+test('delivered repairs reject photo changes', async () => {
+  await startServer();
+  const originalQuery = db.query;
+  const token = crypto.randomBytes(32).toString('hex');
+  const queries = [];
+  db.query = async (sql) => {
+    if (sql.includes('sessions_techniciens')) {
+      return { rows: [{ ...AUTHENTICATED_TECHNICIAN }], rowCount: 1 };
+    }
+    queries.push(sql);
+    if (sql.includes('INSERT INTO appareil_photos')) return { rows: [], rowCount: 0 };
+    if (sql.includes('FROM appareils_reparation a')) {
+      return { rows: [{ statut: 'LIVRE', acte_valide: true }], rowCount: 1 };
+    }
+    throw new Error(`Unexpected query: ${sql}`);
+  };
+  try {
+    const response = await fetch(
+      `${baseUrl}/api/appareils/00000000-0000-4000-8000-000000000004/photos/apres`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `${SESSION_COOKIE}=${token}`,
+        },
+        body: JSON.stringify({ image_data: 'data:image/jpeg;base64,/9j/2Q==' }),
+      },
+    );
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).erreur, /dossier signé ou livré/i);
+    assert.match(queries[0], /statut <> 'LIVRE'/);
+    assert.match(queries[0], /NOT EXISTS\s*\(\s*SELECT 1 FROM actes_approbation/);
+  } finally {
+    db.query = originalQuery;
+  }
+});
+
+test('signing a repair changes its status without touching stored photos', async () => {
+  await startServer();
+  const originalQuery = db.query;
+  const originalConnect = db.pool.connect;
+  const token = crypto.randomBytes(32).toString('hex');
+  const statements = [];
+  db.query = async (sql) => {
+    if (sql.includes('sessions_techniciens')) {
+      return { rows: [{ ...AUTHENTICATED_TECHNICIAN }], rowCount: 1 };
+    }
+    throw new Error(`Unexpected pool query: ${sql}`);
+  };
+  db.pool.connect = async () => ({
+    async query(sql) {
+      statements.push(sql);
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('SELECT id, statut FROM appareils_reparation')) {
+        return { rows: [{ id: '00000000-0000-4000-8000-000000000005', statut: 'PRET' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT id, appareil_id, clause, type_validation')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('INSERT INTO actes_approbation')) {
+        return {
+          rows: [{
+            id: 'acte-1',
+            appareil_id: '00000000-0000-4000-8000-000000000005',
+            clause: 'Appareil accepté.',
+            type_validation: 'SIGNATURE',
+            valide_at: '2026-12-07T10:00:00.000Z',
+          }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("UPDATE appareils_reparation SET statut = 'LIVRE'")) {
+        return {
+          rows: [{
+            id: '00000000-0000-4000-8000-000000000005',
+            statut: 'LIVRE',
+            updated_at: '2026-12-07T10:00:00.000Z',
+          }],
+          rowCount: 1,
+        };
+      }
+      throw new Error(`Unexpected transaction query: ${sql}`);
+    },
+    release() {},
+  });
+  try {
+    const response = await fetch(
+      `${baseUrl}/api/appareils/00000000-0000-4000-8000-000000000005/approbation`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `${SESSION_COOKIE}=${token}`,
+        },
+        body: JSON.stringify({ signature_data: 'data:image/png;base64,AAAA' }),
+      },
+    );
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).statut, 'LIVRE');
+    const statusUpdate = statements.find((sql) => sql.includes("UPDATE appareils_reparation SET statut = 'LIVRE'"));
+    assert.match(statusUpdate, /SET statut = 'LIVRE', updated_at = NOW\(\)/);
+    assert.doesNotMatch(statusUpdate, /photo|image_data/i);
+  } finally {
+    db.query = originalQuery;
+    db.pool.connect = originalConnect;
   }
 });
 

@@ -47,7 +47,7 @@ const state = {
   pendingIntakePhoto: null,
   pendingPayment: null,
   lastPaymentReceipt: null,
-  lastExpenseReceipt: null,
+  readyNotificationMessage: '',
   approvalVersion: null,
   passwordResetToken: null,
   isOffline: false,
@@ -239,6 +239,10 @@ async function saveDevicePhoto(type, form) {
     message.textContent = 'Prenez ou choisissez une photo avant de continuer.';
     return;
   }
+  if (activeDeviceReadOnly) {
+    message.textContent = 'Ce dossier est clôturé et ne peut plus être modifié.';
+    return;
+  }
   if (state.isOffline || !navigator.onLine) {
     message.textContent = 'Une connexion Internet est nécessaire pour enregistrer cette photo.';
     return;
@@ -263,7 +267,7 @@ async function saveDevicePhoto(type, form) {
     message.className = 'text-xs text-red-700';
   } finally {
     button.disabled = false;
-    button.textContent = `Enregistrer la photo ${type}`;
+    button.textContent = `Enregistrer la photo ${type === 'avant' ? 'avant' : 'après'}`;
   }
 }
 
@@ -275,6 +279,16 @@ $('#device-photo-before-form').addEventListener('submit', (event) => {
 $('#device-photo-after-form').addEventListener('submit', (event) => {
   event.preventDefault();
   void saveDevicePhoto('apres', event.currentTarget);
+});
+
+[['avant', 'before'], ['apres', 'after']].forEach(([type, fieldName]) => {
+  $(`#device-photo-${fieldName}`).addEventListener('change', (event) => {
+    if (!event.currentTarget.files[0]) return;
+    const message = $(`#device-photo-${fieldName}-message`);
+    const label = type === 'avant' ? 'avant' : 'après';
+    message.textContent = `Photo sélectionnée. Appuyez sur « Enregistrer la photo ${label} » pour confirmer.`;
+    message.className = 'text-xs text-slate-600';
+  });
 });
 
 document.querySelectorAll('[data-page]')
@@ -1895,11 +1909,14 @@ function makeStatusSelect(device) {
     const nextStatus = select.value;
     const wasOnline = navigator.onLine;
     try {
-      await request(`/api/appareils/${device.id}`, {
+      const updated = await request(`/api/appareils/${device.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ statut: nextStatus }),
         headers: device.updated_at ? { 'X-Record-Version': device.updated_at } : {},
       });
+      device.statut = updated.statut;
+      device.updated_at = updated.updated_at || device.updated_at;
+      updateVisibleDeviceCard(device);
     } catch (error) {
       alert(error.message);
       select.value = device.statut;
@@ -1908,7 +1925,11 @@ function makeStatusSelect(device) {
     if (nextStatus === 'PRET' && wasOnline) showReadyNotification(device);
     $('#waiting-status').value = nextStatus;
     waitingPage = 1;
-    Promise.all([loadDevices('waiting'), loadDashboard()]).catch(showConnectionError);
+    Promise.all([
+      loadDevices('waiting'),
+      loadDashboard(),
+      window.location.hash === '#archive' ? loadDevices('archive') : Promise.resolve(),
+    ]).catch(showConnectionError);
   });
   return select;
 }
@@ -1921,12 +1942,98 @@ function showReadyNotification(device) {
 
   const deviceName = `${device.marque} ${device.modele}`.trim();
   const greeting = device.client_nom ? `Bonjour ${device.client_nom}, ` : 'Bonjour, ';
-  const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier.`;
+  const trackingUrl = new URL('/suivi', window.location.origin);
+  trackingUrl.searchParams.set('appareil', device.id);
+  const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier. Suivi : ${trackingUrl.href}`;
+  state.readyNotificationMessage = message;
   $('#ready-notification-device').textContent = `${deviceName} · ${device.client_nom || 'Client'}`;
+  $('#ready-copy-message-status').textContent = '';
   $('#ready-whatsapp-link').href =
     `https://wa.me/${recipient}?text=${encodeURIComponent(message)}`;
   $('#ready-notification-dialog').showModal();
 }
+
+$('#ready-copy-message').addEventListener('click', async () => {
+  const status = $('#ready-copy-message-status');
+  if (!state.readyNotificationMessage) {
+    status.textContent = 'Aucun message à copier.';
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(state.readyNotificationMessage);
+    } else {
+      const field = document.createElement('textarea');
+      field.value = state.readyNotificationMessage;
+      field.setAttribute('readonly', '');
+      field.className = 'fixed -left-full';
+      document.body.append(field);
+      field.select();
+      const copied = document.execCommand('copy');
+      field.remove();
+      if (!copied) throw new Error('Clipboard API unavailable');
+    }
+    status.textContent = 'Message et lien de suivi copiés.';
+  } catch (error) {
+    status.textContent = 'Copie impossible dans ce navigateur. Ouvrez WhatsApp ou réessayez.';
+    console.error('Échec de copie du message de notification.', error);
+  }
+});
+
+$('#ready-notification-dialog').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+
+function addDevicePhotoThumbnails(container, device) {
+  const photos = [
+    ['avant', 'Avant réparation', device.photo_avant_data],
+    ['apres', 'Après réparation', device.photo_apres_data],
+  ].filter(([type]) => device[`has_photo_${type}`]);
+  if (!photos.length) return;
+  const row = document.createElement('div');
+  row.className = 'mt-3 flex flex-wrap gap-2';
+  photos.forEach(([type, label, cachedPhoto]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.photoViewer = '';
+    button.dataset.photoLabel = label;
+    button.setAttribute('aria-label', `Agrandir la photo : ${label}`);
+    button.className = 'overflow-hidden rounded-lg border border-slate-200 bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700';
+    const image = document.createElement('img');
+    image.alt = label;
+    image.loading = 'lazy';
+    image.className = 'h-20 w-24 object-cover';
+    image.src = cachedPhoto ||
+      `/api/appareils/${encodeURIComponent(device.id)}/photos/${type}?format=raw`;
+    image.addEventListener('error', () => button.remove(), { once: true });
+    button.append(image);
+    row.append(button);
+  });
+  container.append(row);
+}
+
+document.addEventListener('click', (event) => {
+  const trigger = event.target.closest('[data-photo-viewer]');
+  if (!trigger) return;
+  const image = trigger.querySelector('img') || trigger;
+  const source = image.currentSrc || image.src;
+  if (!source) return;
+  $('#photo-lightbox-title').textContent = trigger.dataset.photoLabel || image.alt || 'Photo de l’appareil';
+  $('#photo-lightbox-image').src = source;
+  $('#photo-lightbox-image').alt = trigger.dataset.photoLabel || image.alt || 'Photo de l’appareil';
+  $('#photo-lightbox').showModal();
+});
+
+$('#photo-lightbox-close').addEventListener('click', () => $('#photo-lightbox').close());
+$('#photo-lightbox').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+$('#photo-lightbox-stage').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) $('#photo-lightbox').close();
+});
+$('#photo-lightbox').addEventListener('close', () => {
+  $('#photo-lightbox-image').removeAttribute('src');
+});
 
 function renderDeviceList(listId, devices, archived, search, removed = false) {
   const list = $(`#${listId}`);
@@ -1943,6 +2050,7 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
   }
   devices.forEach((device) => {
     const item = document.createElement('li');
+    item.dataset.deviceId = device.id;
       item.className = `${removed ? '' : 'cursor-pointer '}rounded-xl border border-slate-100 p-3 transition hover:border-teal-200`;
     const top = document.createElement('div');
     top.className = 'flex items-start justify-between gap-2';
@@ -1961,12 +2069,15 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
     openRecord.append(title, description);
     if (!removed) openRecord.addEventListener('click', () => openDevice(device.id, openRecord));
     details.append(openRecord);
+    addDevicePhotoThumbnails(details, device);
     if (device.prix_convenu !== null) {
       const price = document.createElement('p');
       price.className = 'mt-1 text-xs text-slate-500';
+      price.dataset.devicePayments = '';
       price.textContent =
         `Prix : ${formatMoney(device.prix_convenu, device.prix_devise)} · ` +
-        `Reçu : ${formatMoney(device.paiements_usd, 'USD')} + ${formatMoney(device.paiements_cdf, 'CDF')} + ${formatMoney(device.paiements_eur, 'EUR')}`;
+        `Reçu : ${formatMoney(device.paiements_usd, 'USD')} + ${formatMoney(device.paiements_cdf, 'CDF')} + ${formatMoney(device.paiements_eur, 'EUR')} · ` +
+        `Reste à payer : ${device.solde === null ? '—' : formatMoney(device.solde, device.prix_devise)}`;
       details.append(price);
     }
     if (device.urgent) {
@@ -1988,6 +2099,7 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
     if (archived || removed) {
       const badge = document.createElement('span');
       badge.className = 'rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600';
+      badge.dataset.deviceStatus = '';
       badge.textContent = removed
         ? `Archivé le ${formatDate(device.archived_at)}`
         : statusNames[device.statut];
@@ -2041,6 +2153,23 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
     }
     list.append(item);
   });
+}
+
+function updateVisibleDeviceCard(device) {
+  const item = [...document.querySelectorAll('[data-device-id]')]
+    .find((element) => element.dataset.deviceId === device.id);
+  if (!item) return;
+  const status = item.querySelector('select[aria-label^="Statut de"]');
+  if (status) status.value = device.statut;
+  const badge = item.querySelector('[data-device-status]');
+  if (badge) badge.textContent = statusNames[device.statut] || device.statut;
+  const paymentSummary = item.querySelector('[data-device-payments]');
+  if (paymentSummary && device.prix_convenu !== null) {
+    paymentSummary.textContent =
+      `Prix : ${formatMoney(device.prix_convenu, device.prix_devise)} · ` +
+      `Reçu : ${formatMoney(device.paiements_usd, 'USD')} + ${formatMoney(device.paiements_cdf, 'CDF')} + ${formatMoney(device.paiements_eur, 'EUR')} · ` +
+      `Reste à payer : ${device.solde === null ? '—' : formatMoney(device.solde, device.prix_devise)}`;
+  }
 }
 
 let waitingPage = 1;
@@ -2409,7 +2538,8 @@ $('#reset-data-form').addEventListener('submit', async (event) => {
 
 let activeDeviceId = null;
 let activeDeviceVersion = null;
-let activeDeviceExpenses = null;
+let activeDeviceReadOnly = false;
+let activeDeviceData = null;
 let deviceReturnScrollY = 0;
 let deviceReturnFocus = null;
 let deviceHistoryEntry = false;
@@ -2417,9 +2547,10 @@ let deviceHistoryEntry = false;
 async function loadDevicePhoto(device, type) {
   const fieldName = devicePhotoFieldNames[type];
   const image = $(`#device-photo-${fieldName}-preview`);
+  const viewer = $(`#device-photo-${fieldName}-viewer`);
   const empty = $(`#device-photo-${fieldName}-empty`);
   const hasPhoto = Boolean(device[`has_photo_${type}`]);
-  image.classList.toggle('hidden', !hasPhoto);
+  viewer.classList.toggle('hidden', !hasPhoto);
   empty.classList.toggle('hidden', hasPhoto);
   if (!hasPhoto) {
     image.removeAttribute('src');
@@ -2432,15 +2563,45 @@ async function loadDevicePhoto(device, type) {
       : await request(`/api/appareils/${device.id}/photos/${type}`);
     image.src = photo.data_url;
   } catch (error) {
-    image.classList.add('hidden');
+    viewer.classList.add('hidden');
     empty.classList.remove('hidden');
     empty.textContent = `Photo indisponible : ${error.message}`;
   }
 }
 
+function renderDevicePaymentSummary(device, isReadOnly) {
+  const paidUsd = Number(device.paiements_usd || 0);
+  const paidCdf = Number(device.paiements_cdf || 0);
+  const paidEur = Number(device.paiements_eur || 0);
+  const hasPayment = paidUsd > 0 || paidCdf > 0 || paidEur > 0;
+  $('#device-paid-usd').textContent = formatMoney(paidUsd, 'USD');
+  $('#device-paid-cdf').textContent = formatMoney(paidCdf, 'CDF');
+  $('#device-paid-eur').textContent = formatMoney(paidEur, 'EUR');
+  $('#device-balance').textContent = device.solde === null
+    ? 'Non défini'
+    : formatMoney(device.solde, device.prix_devise);
+  $('#payment-entry').classList.toggle('hidden', hasPayment);
+  $('#payment-receipt').classList.toggle('hidden', !hasPayment);
+  $('#payment-add-another').classList.toggle('hidden', isReadOnly);
+  $('#payment-form').classList.toggle('hidden', isReadOnly);
+  $('#payment-title').textContent = hasPayment ? 'Paiement' : 'Enregistrer un paiement';
+  const lastPayment = state.lastPaymentReceipt?.deviceId === device.id
+    ? state.lastPaymentReceipt
+    : null;
+  const paymentTotals = [
+    paidUsd > 0 ? formatMoney(paidUsd, 'USD') : '',
+    paidCdf > 0 ? formatMoney(paidCdf, 'CDF') : '',
+    paidEur > 0 ? formatMoney(paidEur, 'EUR') : '',
+  ].filter(Boolean).join(' · ') || 'Aucun autre paiement';
+  $('#payment-receipt-summary').textContent = lastPayment
+    ? `Dernier versement : ${formatMoney(lastPayment.amount, lastPayment.currency)} · Total reçu : ${paymentTotals}`
+    : `Total reçu : ${paymentTotals}`;
+}
+
 async function openDevice(id, trigger = null) {
   try {
     const device = await request(`/api/appareils/${id}`);
+    activeDeviceData = device;
     activeDeviceId = device.id;
     activeDeviceVersion = device.updated_at;
     $('#device-title').textContent = `${device.marque} ${device.modele}`.trim();
@@ -2450,27 +2611,20 @@ async function openDevice(id, trigger = null) {
     $('#device-fault').textContent = device.panne;
     $('#device-status').textContent = statusNames[device.statut];
     $('#device-priority').textContent = device.urgent ? 'Urgent' : 'Normale';
-    const canManage = state.technician?.role === 'ADMIN' &&
-      device.statut !== 'LIVRE' &&
-      !device.acte_valide;
-    const isDelivered = device.statut === 'LIVRE' || Boolean(device.acte_valide);
-    const paidUsd = Number(device.paiements_usd || 0);
-    const paidCdf = Number(device.paiements_cdf || 0);
-    const paidEur = Number(device.paiements_eur || 0);
-    const hasPayment = paidUsd > 0 || paidCdf > 0 || paidEur > 0 ||
-      state.lastPaymentReceipt?.deviceId === device.id;
-    const hasExpenses = Number(device.frais_usd || 0) > 0 ||
-      Number(device.frais_cdf || 0) > 0 ||
-      state.lastExpenseReceipt?.deviceId === device.id;
-    activeDeviceExpenses = {
-      deviceId: device.id,
-      usd: Number(device.frais_usd || 0),
-      cdf: Number(device.frais_cdf || 0),
-    };
-    $('#device-edit-toggle').classList.toggle('hidden', !canManage);
-    $('#device-save-close').classList.toggle('hidden', isDelivered);
+    const isReadOnly = device.statut === 'LIVRE' || Boolean(device.acte_valide) ||
+      Boolean(device.archived_at);
+    activeDeviceReadOnly = isReadOnly;
+    const canManageDevice = state.technician?.role === 'ADMIN' && !isReadOnly;
+    $('#device-edit-toggle').classList.toggle('hidden', !canManageDevice);
+    $('#device-save-close').classList.toggle('hidden', isReadOnly);
+    ['#device-priority-row', '#device-created-row', '#device-updated-row']
+      .forEach((selector) => $(selector).classList.toggle('hidden', isReadOnly));
+    $('#device-photo-before-controls').classList.toggle('hidden', isReadOnly);
+    $('#device-photo-after-controls').classList.toggle('hidden', isReadOnly);
+    $('#device-photo-guidance').classList.toggle('hidden', isReadOnly);
     $('#device-price-row').classList.remove('hidden');
     $('#device-payments-section').classList.remove('hidden');
+    $('#device-balance-row').classList.toggle('hidden', isReadOnly);
     $('#device-edit-section').classList.add('hidden');
     $('#device-edit-message').textContent = '';
     $('#edit-client-name').value = device.client_nom || '';
@@ -2490,34 +2644,18 @@ async function openDevice(id, trigger = null) {
     $('#device-price').textContent = device.prix_convenu === null
       ? 'Non défini'
       : formatMoney(device.prix_convenu, device.prix_devise);
-    $('#device-paid-usd').textContent = formatMoney(device.paiements_usd, 'USD');
-    $('#device-paid-cdf').textContent = formatMoney(device.paiements_cdf, 'CDF');
-    $('#device-paid-eur').textContent = formatMoney(device.paiements_eur, 'EUR');
-    $('#device-balance').textContent = device.solde === null
-      ? 'Non défini'
-      : formatMoney(device.solde, device.prix_devise);
+    renderDevicePaymentSummary(device, isReadOnly);
     $('#device-photo-before').value = '';
     $('#device-photo-after').value = '';
     $('#device-photo-before-message').textContent = '';
     $('#device-photo-after-message').textContent = '';
+    $('#device-photo-before-empty').textContent = 'Aucune photo avant enregistrée.';
+    $('#device-photo-after-empty').textContent = 'Aucune photo après enregistrée.';
     await Promise.all([
       loadDevicePhoto(device, 'avant'),
       loadDevicePhoto(device, 'apres'),
     ]);
-    $('#device-expense-usd').value = Number(device.frais_usd || 0) > 0
-      ? String(device.frais_usd)
-      : '';
-    $('#device-expense-cdf').value = Number(device.frais_cdf || 0) > 0
-      ? String(device.frais_cdf)
-      : '';
-    $('#expense-message').textContent = '';
-    $('#expense-entry').classList.toggle('hidden', hasExpenses);
-    $('#expense-receipt').classList.toggle('hidden', !hasExpenses);
-    $('#expense-receipt-summary').textContent =
-      `${formatMoney(device.frais_usd, 'USD')} · ${formatMoney(device.frais_cdf, 'CDF')}`;
-    $('#expense-edit').classList.toggle('hidden', isDelivered);
-    $('#expense-form').classList.toggle('hidden', isDelivered && !hasExpenses);
-    $('#device-qr-section').classList.toggle('hidden', isDelivered);
+    $('#device-qr-section').classList.toggle('hidden', isReadOnly);
     $('#device-qr-result').classList.add('hidden');
     $('#device-qr-message').textContent = '';
     $('#device-qr-button').disabled = false;
@@ -2534,24 +2672,7 @@ async function openDevice(id, trigger = null) {
     $('#device-signature-missing').classList.toggle('hidden', hasSignature);
     if (hasSignature) signature.src = device.signature_data;
     else signature.removeAttribute('src');
-    $('#payment-entry').classList.toggle('hidden', hasPayment);
-    $('#payment-receipt').classList.toggle('hidden', !hasPayment);
-    $('#payment-add-another').classList.toggle('hidden', isDelivered);
-    $('#payment-form').classList.toggle('hidden', isDelivered && !hasPayment);
-    $('#payment-title').textContent = hasPayment ? 'Paiement' : 'Enregistrer un paiement';
-    const lastPayment = state.lastPaymentReceipt?.deviceId === device.id
-      ? state.lastPaymentReceipt
-      : null;
-    const paymentTotals = [
-      paidUsd > 0 ? formatMoney(paidUsd, 'USD') : '',
-      paidCdf > 0 ? formatMoney(paidCdf, 'CDF') : '',
-      paidEur > 0 ? formatMoney(paidEur, 'EUR') : '',
-    ].filter(Boolean).join(' · ') || 'Aucun autre paiement';
-    $('#payment-receipt-summary').textContent = lastPayment
-      ? `Dernier versement : ${formatMoney(lastPayment.amount, lastPayment.currency)} · Total reçu : ${paymentTotals}`
-      : `Total reçu : ${paymentTotals}`;
     $('#payment-message').textContent = '';
-    $('#expense-message').textContent = '';
     $('#payment-amount').value = '';
     $('#payment-currency').value = 'USD';
     updatePaymentPlaceholder();
@@ -2566,8 +2687,10 @@ async function openDevice(id, trigger = null) {
       window.scrollTo(0, 0);
     }
     $('#device-title').focus();
+    return device;
   } catch (error) {
     alert(error.message);
+    return null;
   }
 }
 
@@ -2661,12 +2784,15 @@ function closeDevice({ fromHistory = false, returnToWaiting = false } = {}) {
   deviceReturnFocus = null;
   activeDeviceId = null;
   activeDeviceVersion = null;
-  activeDeviceExpenses = null;
+  activeDeviceReadOnly = false;
+  activeDeviceData = null;
   if (!fromHistory && deviceHistoryEntry) {
     window.history.replaceState(null, '', window.location.href);
   }
   deviceHistoryEntry = false;
 }
+
+$('#device-close').addEventListener('click', () => closeDevice());
 
 async function showWaitingRoomOnDeposits() {
   $('#waiting-status').value = 'DEPOT';
@@ -2693,15 +2819,6 @@ $('#device-save-close').addEventListener('click', async (event) => {
   button.disabled = true;
   button.textContent = 'Enregistrement…';
   try {
-    const expensesChanged = activeDeviceExpenses?.deviceId === activeDeviceId &&
-      (
-        Number($('#device-expense-usd').value || 0) !== activeDeviceExpenses.usd ||
-        Number($('#device-expense-cdf').value || 0) !== activeDeviceExpenses.cdf
-      );
-    if (!$('#expense-entry').classList.contains('hidden') && expensesChanged) {
-      const saved = await saveExpenses();
-      if (!saved) return;
-    }
     closeDevice({ returnToWaiting: true });
     await showWaitingRoomOnDeposits();
   } finally {
@@ -2791,14 +2908,37 @@ let searchTimer;
 let clientLookupSequence = 0;
 let autoFilledClientName = false;
 let autoFilledClientContact = false;
+let matchedClient = null;
+function renderClientMatch() {
+  const container = $('#client-match');
+  const message = $('#client-match-message');
+  const useNameButton = $('#use-known-client-name');
+  if (!matchedClient) {
+    container.classList.add('hidden');
+    return;
+  }
+  const clientName = matchedClient.nom || matchedClient.telephone;
+  const enteredName = $('#nom').value.trim();
+  const namesDiffer = matchedClient.nom &&
+    enteredName.localeCompare(matchedClient.nom, 'fr', { sensitivity: 'base' }) !== 0;
+  if (namesDiffer) {
+    message.textContent = `Numéro déjà enregistré sous : ${matchedClient.nom} — `;
+    useNameButton.classList.remove('hidden');
+  } else {
+    message.textContent = `Client connu : ${clientName}`;
+    useNameButton.classList.add('hidden');
+  }
+  container.classList.remove('hidden');
+}
+
 $('#telephone').addEventListener('input', () => {
   clearTimeout(searchTimer);
   const lookupSequence = ++clientLookupSequence;
+  matchedClient = null;
+  renderClientMatch();
   searchTimer = setTimeout(async () => {
-    const match = $('#client-match');
     const telephone = $('#telephone').value.trim();
     if (telephone.length < 3) {
-      match.classList.add('hidden');
       return;
     }
     try {
@@ -2808,15 +2948,14 @@ $('#telephone').addEventListener('input', () => {
         normalizedPhone($('#telephone').value) !== normalizedPhone(telephone)
       ) return;
       if (!clients.length) {
-        match.classList.add('hidden');
         return;
       }
-      match.textContent = `Client connu : ${clients[0].nom || clients[0].telephone}`;
-      match.classList.remove('hidden');
-      if (clients[0].nom) {
+      matchedClient = clients[0];
+      if (clients[0].nom && (!$('#nom').value.trim() || autoFilledClientName)) {
         $('#nom').value = clients[0].nom;
         autoFilledClientName = true;
       }
+      renderClientMatch();
       $('#client-email').value = clients[0].email || '';
       $('#whatsapp-opt-in').checked = Boolean(clients[0].whatsapp_opt_in);
       $('#email-opt-in').checked = Boolean(clients[0].email_opt_in);
@@ -2836,7 +2975,16 @@ $('#telephone').addEventListener('input', () => {
     autoFilledClientContact = false;
   }
 });
-$('#nom').addEventListener('input', () => { autoFilledClientName = false; });
+$('#nom').addEventListener('input', () => {
+  autoFilledClientName = false;
+  renderClientMatch();
+});
+$('#use-known-client-name').addEventListener('click', () => {
+  if (!matchedClient?.nom) return;
+  $('#nom').value = matchedClient.nom;
+  autoFilledClientName = true;
+  renderClientMatch();
+});
 $('#client-email').addEventListener('input', () => { autoFilledClientContact = false; });
 $('#whatsapp-opt-in').addEventListener('change', () => { autoFilledClientContact = false; });
 $('#email-opt-in').addEventListener('change', () => { autoFilledClientContact = false; });
@@ -2857,13 +3005,13 @@ $('#intake-photo-before').addEventListener('change', async (event) => {
   try {
     state.pendingIntakePhoto = await compressDevicePhoto(file);
     preview.src = state.pendingIntakePhoto;
-    preview.classList.remove('hidden');
+    $('#intake-photo-viewer').classList.remove('hidden');
     message.textContent = 'Photo prête à être enregistrée avec le dépôt.';
   } catch (error) {
     state.pendingIntakePhoto = null;
     event.currentTarget.value = '';
     preview.removeAttribute('src');
-    preview.classList.add('hidden');
+    $('#intake-photo-viewer').classList.add('hidden');
     message.textContent = error.message;
     message.className = 'mt-2 text-xs text-red-700';
   } finally {
@@ -2875,7 +3023,9 @@ function resetIntakeForm() {
   clientLookupSequence += 1;
   clearTimeout(searchTimer);
   intakeForm.reset();
-  $('#client-match').textContent = '';
+  matchedClient = null;
+  $('#client-match-message').textContent = '';
+  $('#use-known-client-name').classList.add('hidden');
   $('#client-match').classList.add('hidden');
   $('#autre-panne').classList.add('hidden');
   $('#autre-panne').value = '';
@@ -2883,7 +3033,7 @@ function resetIntakeForm() {
   $('#intake-photo-message').textContent = '';
   $('#intake-photo-message').className = 'mt-2 text-xs text-slate-500';
   $('#intake-photo-preview').removeAttribute('src');
-  $('#intake-photo-preview').classList.add('hidden');
+  $('#intake-photo-viewer').classList.add('hidden');
   state.pendingIntakePhoto = null;
   document.querySelectorAll('#brands .chip, #faults .chip')
     .forEach((chip) => chip.classList.remove(...selectedChipClasses));
@@ -2955,63 +3105,6 @@ intakeForm.addEventListener('submit', async (event) => {
   }
 });
 
-let submittingExpense = false;
-async function saveExpenses(form = $('#expense-form')) {
-  if (!activeDeviceId || submittingExpense) return false;
-  const button = form.querySelector('button[type="submit"]');
-  const message = $('#expense-message');
-  const deviceId = activeDeviceId;
-  const usd = $('#device-expense-usd').value;
-  const cdf = $('#device-expense-cdf').value;
-  const body = {
-    frais_usd: usd ? Number(usd) : 0,
-    frais_cdf: cdf ? Number(cdf) : 0,
-  };
-  if ([body.frais_usd, body.frais_cdf].some((amount) =>
-    !Number.isFinite(amount) || amount < 0 || amount > 9999999999.99 ||
-    Math.round(amount * 100) !== amount * 100
-  )) {
-    message.textContent = 'Saisissez des totaux valides à deux décimales maximum.';
-    message.className = 'text-sm text-red-700';
-    return false;
-  }
-  submittingExpense = true;
-  button.disabled = true;
-  button.textContent = 'Enregistrement…';
-  message.textContent = 'Enregistrement des pièces…';
-  message.className = 'text-sm text-slate-600';
-  try {
-    await request(`/api/appareils/${deviceId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-      headers: activeDeviceVersion ? { 'X-Record-Version': activeDeviceVersion } : {},
-    });
-    state.lastExpenseReceipt = { deviceId };
-    if (activeDeviceId === deviceId) await openDevice(deviceId);
-    await refresh();
-    return true;
-  } catch (error) {
-    message.textContent = error.message;
-    message.className = 'text-sm text-red-700';
-    return false;
-  } finally {
-    submittingExpense = false;
-    button.disabled = false;
-    button.textContent = 'Enregistrer les pièces';
-  }
-}
-
-$('#expense-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  await saveExpenses(event.currentTarget);
-});
-
-$('#expense-edit').addEventListener('click', () => {
-  $('#expense-receipt').classList.add('hidden');
-  $('#expense-entry').classList.remove('hidden');
-  $('#device-expense-usd').focus();
-});
-
 let submittingPayment = false;
 $('#payment-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -3049,7 +3142,25 @@ $('#payment-form').addEventListener('submit', async (event) => {
       amount: paymentBody.montant,
       currency: paymentBody.devise,
     };
-    await openDevice(deviceId);
+    if (activeDeviceData?.id === deviceId) {
+      const totalField = {
+        USD: 'paiements_usd',
+        CDF: 'paiements_cdf',
+        EUR: 'paiements_eur',
+      }[paymentBody.devise];
+      activeDeviceData[totalField] =
+        Number(activeDeviceData[totalField] || 0) + paymentBody.montant;
+      if (activeDeviceData.prix_devise === paymentBody.devise && activeDeviceData.solde !== null) {
+        activeDeviceData.solde = Math.max(
+          Number(activeDeviceData.solde) - paymentBody.montant,
+          0,
+        );
+      }
+      renderDevicePaymentSummary(activeDeviceData, activeDeviceReadOnly);
+      updateVisibleDeviceCard(activeDeviceData);
+    }
+    const updatedDevice = await openDevice(deviceId);
+    if (updatedDevice) updateVisibleDeviceCard(updatedDevice);
     await refresh();
   } catch (error) {
     message.textContent = error.message;
