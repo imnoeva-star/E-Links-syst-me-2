@@ -3,7 +3,6 @@ const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const db = require('../db');
 const pushNotifications = require('../push-notifications');
-const emailNotifications = require('../email-notifications');
 const whatsappNotifications = require('../whatsapp-notifications');
 const telegramMonitor = require('../telegram-monitor');
 const auth = require('./auth');
@@ -1099,6 +1098,8 @@ router.get('/offline/snapshot', async (req, res, next) => {
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_cdf, 0)
+                   WHEN a.prix_devise = 'EUR' AND a.prix_convenu IS NOT NULL
+                   THEN GREATEST(a.prix_convenu - totaux.total_eur, 0)
                    ELSE NULL
               END AS solde
        FROM appareils_reparation a
@@ -1192,6 +1193,8 @@ router.get('/appareils', async (req, res, next) => {
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_cdf, 0)
+                   WHEN a.prix_devise = 'EUR' AND a.prix_convenu IS NOT NULL
+                   THEN GREATEST(a.prix_convenu - totaux.total_eur, 0)
                    ELSE NULL
               END AS solde,
               EXISTS (
@@ -1344,6 +1347,8 @@ router.get('/appareils/:id', async (req, res, next) => {
                    THEN GREATEST(a.prix_convenu - totaux.total_usd, 0)
                    WHEN a.prix_devise = 'CDF' AND a.prix_convenu IS NOT NULL
                    THEN GREATEST(a.prix_convenu - totaux.total_cdf, 0)
+                   WHEN a.prix_devise = 'EUR' AND a.prix_convenu IS NOT NULL
+                   THEN GREATEST(a.prix_convenu - totaux.total_eur, 0)
                    ELSE NULL
               END AS solde,
               EXISTS (
@@ -1409,7 +1414,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
       body.prix_convenu > 9999999999.99 ||
       Math.round(body.prix_convenu * 100) !== body.prix_convenu * 100
     )) ||
-    !['USD', 'CDF'].includes(body.prix_devise) ||
+    !['USD', 'CDF', 'EUR'].includes(body.prix_devise) ||
     typeof body.urgent !== 'boolean'
   ) {
     return res.status(400).json({ erreur: 'Vérifiez les informations du dossier et du client.' });
@@ -1575,7 +1580,17 @@ router.post('/appareils/:id/qr', async (req, res, next) => {
 
 router.post('/appareils', async (req, res, next) => {
   const body = req.body || {};
-  const { id, nom = '', telephone, marque, modele = '', panne, prix_convenu = null, urgent = false } = body;
+  const {
+    id,
+    nom = '',
+    telephone,
+    marque,
+    modele = '',
+    panne,
+    prix_convenu = null,
+    prix_devise = 'USD',
+    urgent = false,
+  } = body;
   const typeAppareil = body.type_appareil === undefined ? 'TELEPHONE' : body.type_appareil;
   const email = body.email === undefined
     ? ''
@@ -1606,6 +1621,7 @@ router.post('/appareils', async (req, res, next) => {
     (hasEmailOptIn && typeof body.email_opt_in !== 'boolean') ||
     (emailOptIn && !email) ||
     photoBefore === undefined ||
+    !['USD', 'CDF', 'EUR'].includes(prix_devise) ||
     !DEVICE_TYPES.has(typeAppareil)
   ) {
     return res.status(400).json({ erreur: 'Type, téléphone, marque et panne sont obligatoires ou invalides.' });
@@ -1658,6 +1674,7 @@ router.post('/appareils', async (req, res, next) => {
         (!hasEmailOptIn || device.email_opt_in === emailOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
+        device.prix_devise === prix_devise &&
         device.urgent === urgent;
       if (!sameRequest) return res.status(409).json({ erreur: 'Cette clé a déjà servi pour un autre dépôt.' });
       const { telephone: _telephone, ...existingDevice } = device;
@@ -1681,9 +1698,9 @@ router.post('/appareils', async (req, res, next) => {
        appareil AS (
          INSERT INTO appareils_reparation
            (id, account_id, client_id, type_appareil, marque, modele, panne,
-            prix_convenu, urgent, request_key)
+            prix_convenu, urgent, request_key, prix_devise)
          SELECT COALESCE($1::uuid, gen_random_uuid()), $10, client.id, $11,
-                $4, $5, $6, $7, $8, $9
+                $4, $5, $6, $7, $8, $9, $18
          FROM client
          ON CONFLICT (account_id, request_key) DO NOTHING
          RETURNING *, updated_at::text AS updated_at
@@ -1716,6 +1733,7 @@ router.post('/appareils', async (req, res, next) => {
         hasWhatsappOptIn,
         hasEmailOptIn,
         emailOptIn,
+        prix_devise,
       ],
     );
     if (result.rowCount) {
@@ -1744,6 +1762,7 @@ router.post('/appareils', async (req, res, next) => {
         (!hasEmailOptIn || device.email_opt_in === emailOptIn) &&
         ((prix_convenu === null && device.prix_convenu === null) ||
           Number(device.prix_convenu) === prix_convenu) &&
+        device.prix_devise === prix_devise &&
         device.urgent === urgent;
       if (!sameRequest) return res.status(409).json({ erreur: 'Cette clé a déjà servi pour un autre dépôt.' });
       const { telephone: _telephone, ...existingDevice } = device;
@@ -1773,8 +1792,8 @@ router.patch('/appareils/:id', async (req, res, next) => {
   if (hasExpensesUsd !== hasExpensesCdf) {
     return res.status(400).json({ erreur: 'Les totaux des frais en USD et en FC doivent être fournis ensemble.' });
   }
-  if (hasPriceCurrency && !['USD', 'CDF'].includes(body.prix_devise)) {
-    return res.status(400).json({ erreur: 'La devise du prix doit être USD ou CDF.' });
+  if (hasPriceCurrency && !['USD', 'CDF', 'EUR'].includes(body.prix_devise)) {
+    return res.status(400).json({ erreur: 'La devise du prix doit être USD, CDF ou EUR.' });
   }
   if (statut !== undefined && (!STATUTS.has(statut) || statut === 'LIVRE')) {
     return res.status(400).json({
@@ -1890,9 +1909,6 @@ router.patch('/appareils/:id', async (req, res, next) => {
     if (previousStatus === 'EN_COURS' && device.statut === 'PRET') {
       pushNotifications.notifyReady(device.id).catch((error) => {
         console.error(`Échec d’envoi de l’alerte « appareil prêt » (${error.code || error.message}).`);
-      });
-      emailNotifications.notifyReady(device.id, req.technicien.account_id).catch((error) => {
-        console.error(`Échec d’envoi de l’e-mail « appareil prêt » (${error.code || 'erreur'}).`);
       });
     }
     res.json(device);
@@ -2091,7 +2107,7 @@ router.post('/appareils/:id/approbation', async (req, res, next) => {
     await client.query('BEGIN');
     transactionStarted = true;
     const appareil = await client.query(
-      `SELECT id, statut FROM appareils_reparation
+      `SELECT id, statut, updated_at::text AS updated_at FROM appareils_reparation
        WHERE id = $1 AND account_id = $2 AND archived_at IS NULL
        FOR UPDATE`,
       [req.params.id, req.technicien.account_id],
@@ -2109,10 +2125,17 @@ router.post('/appareils/:id/approbation', async (req, res, next) => {
     if (acteExistant.rowCount) {
       await client.query('ROLLBACK');
       transactionStarted = false;
+      if (appareil.rows[0].statut !== 'LIVRE') {
+        return res.status(409).json({ erreur: 'L’acte existe, mais le statut du dossier n’est pas livré. Contactez l’administrateur.' });
+      }
       if (acteExistant.rows[0].signature_data !== signatureData) {
         return res.status(409).json({ erreur: 'Un acte de restitution différent existe déjà pour ce dossier.' });
       }
-      return res.status(200).json({ ...acteExistant.rows[0], statut: 'LIVRE' });
+      return res.status(200).json({
+        ...acteExistant.rows[0],
+        statut: 'LIVRE',
+        updated_at: appareil.rows[0].updated_at,
+      });
     }
     if (appareil.rows[0].statut !== 'PRET') {
       await client.query('ROLLBACK');

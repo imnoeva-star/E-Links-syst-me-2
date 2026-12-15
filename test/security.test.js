@@ -5,7 +5,6 @@ const crypto = require('node:crypto');
 const { after, test } = require('node:test');
 const db = require('../db');
 const whatsappNotifications = require('../whatsapp-notifications');
-const emailNotifications = require('../email-notifications');
 const { app } = require('../server');
 const {
   SESSION_COOKIE,
@@ -112,6 +111,8 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="show-password-recovery"/);
   assert.match(html, /id="password-recovery-form"/);
   assert.match(html, /id="password-reset-form"/);
+  assert.match(html, /id="client-email"/);
+  assert.doesNotMatch(html, /email-opt-in|e-mail automatique/);
   assert.doesNotMatch(html, /Équipe et comptes|id="page-team"|id="technician-form"/);
   assert.match(html, /maxlength="12" required/);
   assert.match(html, /href="\/styles\.css"/);
@@ -135,7 +136,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="device-save-close"[^>]*bg-blue-700/);
   assert.match(html, /id="save-approval"[^>]*bg-blue-700/);
   assert.match(html, /<option value="DEPOT" selected>Dépôt<\/option>/);
-  assert.doesNotMatch(html, /Tous les appareils en attente|<option value="ALL">/);
+  assert.doesNotMatch(html, /Tous les appareils en attente/);
   assert.match(html, /id="device-fault"/);
   assert.match(html, /id="device-edit-form"/);
   assert.doesNotMatch(html, /id="device-archive-button"|Archiver ce dossier/);
@@ -159,7 +160,9 @@ test('static app includes local production CSS and the technician login', async 
   assert.doesNotMatch(html, /id="device-summary"|Reste sur le prix convenu/);
   assert.ok(html.indexOf('id="device-approval"') > html.indexOf('id="payment-form"'));
   assert.match(html, /id="prix"[^>]*required/);
-  assert.match(html, /Prix total convenu en USD \(obligatoire\)/);
+  assert.match(html, /id="prix-devise"/);
+  assert.match(html, /id="prix-devise"[\s\S]*<option value="EUR">EUR/);
+  assert.match(html, /<option value="ALL">Tous les appareils<\/option>/);
   assert.doesNotMatch(html, /cdn\.tailwindcss\.com/);
   const css = await fetch(`${baseUrl}/styles.css`);
   assert.equal(css.status, 200);
@@ -199,7 +202,13 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /addDevicePhotoThumbnails/);
   assert.match(scriptText, /state\.readyNotificationMessage = message/);
   assert.match(scriptText, /Numéro déjà enregistré sous :/);
+  assert.match(scriptText, /const remainingBalance = \(device\)/);
+  assert.match(scriptText, /select\.disabled = true/);
+  assert.match(scriptText, /Enregistrement de la restitution/);
+  assert.match(scriptText, /Des changements ne sont pas enregistrés/);
+  assert.match(scriptText, /Attendez la fin de l’enregistrement avant de fermer ce dossier/);
   assert.match(scriptText, /Reste à payer : \$\{device\.solde === null/);
+  assert.doesNotMatch(scriptText, /\$\('#waiting-status'\)\.value = nextStatus/);
   assert.match(scriptText, /updateVisibleDeviceCard\(device\)/);
   assert.doesNotMatch(scriptText, /device-expense|expense-form/);
   assert.match(scriptText, /await syncPendingOperations\(\)/);
@@ -264,7 +273,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v45/);
+  assert.match(serviceWorkerText, /atelier-express-v47/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -337,6 +346,23 @@ test('authenticated business reads and mutations are constrained to the technici
     }
     queries.push({ sql, values });
     if (sql.includes('SELECT COUNT(*) AS total')) return { rows: [{ total: '0' }], rowCount: 1 };
+    if (
+      sql.includes('WHERE a.id = $1 AND a.account_id = $2 AND a.archived_at IS NULL') &&
+      values[0] === eurDeviceId
+    ) {
+      return {
+        rows: [{
+          id: eurDeviceId,
+          prix_convenu: '25',
+          prix_devise: 'EUR',
+          paiements_usd: '10',
+          paiements_cdf: '5000',
+          paiements_eur: '17.5',
+          solde: '7.5',
+        }],
+        rowCount: 1,
+      };
+    }
     if (sql.includes('WITH semaine AS')) return { rows: [{}], rowCount: 1 };
     if (sql.includes('WITH local_now AS')) return { rows: [], rowCount: 0 };
     if (sql.includes('WITH personal_local_now AS')) {
@@ -393,8 +419,16 @@ test('authenticated business reads and mutations are constrained to the technici
     assert.equal((await request('/api/appareils')).status, 200);
     assert.equal((await request('/api/appareils?status=EN_COURS')).status, 200);
     assert.equal((await request('/api/appareils?status=PRET')).status, 200);
+    assert.equal((await request('/api/appareils?status=ALL')).status, 200);
     assert.equal((await request('/api/appareils?section=removed')).status, 200);
     assert.equal((await request(`/api/appareils/${deviceId}`)).status, 404);
+    const eurDevice = await request(`/api/appareils/${eurDeviceId}`);
+    assert.equal(eurDevice.status, 200);
+    assert.equal((await eurDevice.json()).solde, '7.5');
+    const eurBalanceQuery = queries.find((entry) =>
+      entry.sql.includes("WHEN a.prix_devise = 'EUR'") &&
+      entry.sql.includes('totaux.total_eur'));
+    assert.ok(eurBalanceQuery);
     assert.equal((await request('/api/reports/revenue?period=week')).status, 200);
     assert.equal((await request('/api/reports/personal?period=quarter')).status, 400);
     const personalReport = await request('/api/reports/personal?period=week');
@@ -891,10 +925,9 @@ test('technician QR route creates an app-origin tracking QR', async () => {
   }
 });
 
-test('ready transition queues notifications only when entering PRET', async () => {
+test('ready transition queues push notification only when entering PRET', async () => {
   await startServer();
   const originalQuery = db.query;
-  const originalEmailNotifyReady = emailNotifications.notifyReady;
   const originalVapid = {
     publicKey: process.env.VAPID_PUBLIC_KEY,
     privateKey: process.env.VAPID_PRIVATE_KEY,
@@ -905,8 +938,7 @@ test('ready transition queues notifications only when entering PRET', async () =
   const appareilId = '00000000-0000-4000-8000-000000000024';
   let previousStatus = 'EN_COURS';
   let pushLookups = 0;
-  const emailCalls = [];
-  emailNotifications.notifyReady = async (...args) => { emailCalls.push(args); };
+  let emailLookups = 0;
   process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
   process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
   process.env.VAPID_SUBJECT = 'mailto:test@example.invalid';
@@ -932,6 +964,13 @@ test('ready transition queues notifications only when entering PRET', async () =
       pushLookups += 1;
       return { rows: [], rowCount: 0 };
     }
+    if (sql.includes('c.email_opt_in = TRUE')) {
+      emailLookups += 1;
+      return {
+        rows: [{ nom: 'Test', email: 'test@example.invalid', marque: 'Tecno', modele: 'Spark' }],
+        rowCount: 1,
+      };
+    }
     throw new Error(`Unexpected query: ${sql}`);
   };
   try {
@@ -949,10 +988,9 @@ test('ready transition queues notifications only when entering PRET', async () =
       assert.equal((await response.json()).statut, 'PRET');
     }
     assert.equal(pushLookups, 1);
-    assert.deepEqual(emailCalls, [[appareilId, AUTHENTICATED_TECHNICIAN.account_id]]);
+    assert.equal(emailLookups, 0);
   } finally {
     db.query = originalQuery;
-    emailNotifications.notifyReady = originalEmailNotifyReady;
     for (const [key, value] of Object.entries({
       VAPID_PUBLIC_KEY: originalVapid.publicKey,
       VAPID_PRIVATE_KEY: originalVapid.privateKey,
@@ -1128,6 +1166,7 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     modele: 'Spark',
     panne: 'Écran cassé',
     prix_convenu: 100,
+    prix_devise: 'EUR',
     urgent: false,
     photo_avant: 'data:image/jpeg;base64,/9j/2Q==',
   };
@@ -1143,6 +1182,7 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     if (sql.startsWith('WITH client AS')) {
       insertedValues = values;
       assert.match(sql, /type_appareil/);
+      assert.match(sql, /prix_devise/);
       assert.match(sql, /INSERT INTO appareil_photos/);
       return {
         rows: [{ id: deviceId, client_id: '00000000-0000-4000-8000-000000000005' }],
@@ -1175,6 +1215,7 @@ test('repair intake accepts a stable client-generated ID for offline synchroniza
     assert.equal(insertedValues[14], true);
     assert.equal(insertedValues[15], true);
     assert.equal(insertedValues[16], true);
+    assert.equal(insertedValues[17], 'EUR');
   } finally {
     db.query = originalQuery;
   }
@@ -1204,6 +1245,7 @@ test('repair intake rejects malformed optional email and photos before database 
     for (const [index, fields] of [
       { email: 'not-an-email' },
       { photo_avant: 'data:image/jpeg;base64,not-a-photo' },
+      { prix_devise: 'GBP' },
     ].entries()) {
       const response = await fetch(`${baseUrl}/api/appareils`, {
         method: 'POST',
@@ -1323,8 +1365,15 @@ test('signing a repair changes its status without touching stored photos', async
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
         return { rows: [], rowCount: 0 };
       }
-      if (sql.includes('SELECT id, statut FROM appareils_reparation')) {
-        return { rows: [{ id: '00000000-0000-4000-8000-000000000005', statut: 'PRET' }], rowCount: 1 };
+      if (sql.includes('SELECT id, statut, updated_at::text AS updated_at FROM appareils_reparation')) {
+        return {
+          rows: [{
+            id: '00000000-0000-4000-8000-000000000005',
+            statut: 'PRET',
+            updated_at: '2026-12-07T09:00:00.000Z',
+          }],
+          rowCount: 1,
+        };
       }
       if (sql.includes('SELECT id, appareil_id, clause, type_validation')) {
         return { rows: [], rowCount: 0 };

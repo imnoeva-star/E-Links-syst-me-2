@@ -396,10 +396,6 @@
             <input id="whatsapp-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-green-700">
             <span>Le client accepte qu’un message WhatsApp soit préparé quand l’appareil est prêt. L’envoi sera confirmé dans WhatsApp.</span>
           </label>
-          <label class="flex items-start gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">
-            <input id="email-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-700">
-            <span>Le client accepte de recevoir un e-mail automatique quand l’appareil est prêt (SMTP requis).</span>
-          </label>
           <div>
             <label for="type-appareil" class="mb-1 block text-sm font-semibold">Type d’appareil</label>
             <select id="type-appareil" name="type_appareil" required
@@ -446,11 +442,17 @@
             </button>
             <p id="intake-photo-message" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
           </div>
-          <div class="grid grid-cols-[1fr_auto] gap-3">
-            <label for="prix" class="sr-only">Prix total convenu en USD, obligatoire</label>
+          <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+            <label for="prix" class="sr-only">Prix convenu, obligatoire</label>
             <input id="prix" name="prix_convenu" type="number" min="0" step="0.01" inputmode="decimal"
-              placeholder="Prix total convenu en USD (obligatoire)" required
+              placeholder="Prix convenu (obligatoire)" required
               class="min-w-0 rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+            <label for="prix-devise" class="sr-only">Devise du prix convenu</label>
+            <select id="prix-devise" class="rounded-xl border border-slate-200 px-3 font-semibold">
+              <option value="USD" selected>USD $</option>
+              <option value="CDF">FC</option>
+              <option value="EUR">EUR €</option>
+            </select>
             <label class="flex items-center gap-2 rounded-xl bg-amber-50 px-3 text-sm font-bold text-amber-800">
               <input id="urgent" type="checkbox" class="h-4 w-4 accent-amber-600"> Urgent
             </label>
@@ -472,6 +474,7 @@
             class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600 lg:col-span-1">
           <select id="waiting-status" aria-label="Filtrer par statut"
             class="col-span-2 w-full rounded-xl border border-slate-200 px-3 py-3 lg:col-span-1">
+            <option value="ALL">Tous les appareils</option>
             <option value="DEPOT" selected>Dépôt</option>
             <option value="EN_COURS">En cours</option>
             <option value="PRET">Prêt</option>
@@ -621,10 +624,6 @@
               <input id="edit-whatsapp-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-green-700">
               <span>Le client accepte qu’un message WhatsApp soit préparé lorsque l’appareil est prêt.</span>
             </label>
-            <label class="flex items-start gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">
-              <input id="edit-email-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-700">
-              <span>Le client accepte l’e-mail automatique lorsque l’appareil est prêt.</span>
-            </label>
             <label class="block text-sm font-semibold">Type d’appareil
               <select id="edit-device-type" required class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
                 <option value="TELEPHONE">Téléphone</option>
@@ -650,6 +649,7 @@
                 <select id="edit-device-currency" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
                   <option value="USD">USD</option>
                   <option value="CDF">FC</option>
+                  <option value="EUR">EUR</option>
                 </select>
               </label>
             </div>
@@ -798,7 +798,7 @@
   </dialog>
 
   <dialog id="approval-dialog" class="w-[calc(100%-2rem)] max-w-md rounded-2xl p-5 shadow-xl backdrop:bg-slate-900/50">
-    <form method="dialog"><button class="float-right rounded-lg px-2 py-1 text-slate-500" aria-label="Fermer">✕</button></form>
+    <button id="close-approval" type="button" class="float-right rounded-lg px-2 py-1 text-slate-500" aria-label="Fermer">✕</button>
     <h2 class="text-lg font-black">Acte d’approbation</h2>
     <p class="my-3 text-sm text-slate-600">Appareil testé et accepté par le client. Aucune réclamation ne sera acceptée après 48 heures.</p>
     <p id="approval-device" class="mb-2 text-sm font-semibold"></p>
