@@ -330,7 +330,7 @@
         </div>
       </article>
 
-      <article class="rounded-2xl bg-white p-4 shadow-sm">
+      <article id="report-chart-panel" class="rounded-2xl bg-white p-4 shadow-sm">
         <div class="flex items-center justify-between gap-3">
           <h3 class="font-bold">Recettes encaissées</h3>
           <div class="flex rounded-lg bg-slate-100 p-1" role="group" aria-label="Devise du bilan">
@@ -356,29 +356,29 @@
             </div>
           </div>
         </div>
-        <p id="report-empty" class="hidden text-center text-sm text-slate-500">
-          Aucune recette validée pour cette période.
-        </p>
-        <p class="mt-2 text-center text-xs text-slate-500">
-          Uniquement les appareils livrés avec acte de restitution validé.
-        </p>
+        <div class="mt-2 space-y-2 text-center text-sm text-slate-500">
+          <p id="report-empty" class="hidden">Aucune recette validée pour cette période.</p>
+          <p class="text-xs">Uniquement les appareils livrés avec acte de restitution validé.</p>
+        </div>
       </article>
 
-      <article class="rounded-2xl bg-white p-4 shadow-sm">
+      <article id="report-breakdown-panel" class="rounded-2xl bg-white p-4 shadow-sm">
         <h3 id="report-breakdown-title" class="mb-3 font-bold">Détail par jour</h3>
         <ul id="report-legend" class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2" aria-live="polite"></ul>
       </article>
     </section>
 
     <section id="page-new" class="page-view hidden">
-      <section class="rounded-2xl bg-white p-4 shadow-sm">
+      <section class="mx-auto w-full max-w-5xl rounded-2xl bg-white p-4 shadow-sm sm:p-6">
         <h2 class="mb-4 text-lg font-black">Nouveau dépôt</h2>
         <form id="intake-form" class="space-y-3 lg:grid lg:grid-cols-2 lg:gap-x-6 lg:gap-y-4 lg:space-y-0">
-          <div class="space-y-3">
+          <div class="space-y-3 lg:rounded-2xl lg:border lg:border-slate-100 lg:bg-slate-50/60 lg:p-5">
+          <h3 class="text-sm font-bold uppercase tracking-wide text-slate-500">Client</h3>
           <div>
             <label for="telephone" class="mb-1 block text-sm font-semibold">Numéro WhatsApp du client</label>
             <input id="telephone" name="telephone" type="tel" inputmode="tel" autocomplete="tel" required
               placeholder="+243… (recommandé)" class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+            <p class="mt-1 text-xs text-slate-500">Utilisé pour retrouver le client et préparer le message WhatsApp.</p>
             <div id="client-match" class="mt-1 hidden rounded-lg bg-teal-50 p-2 text-sm text-teal-900">
               <span id="client-match-message"></span>
               <button id="use-known-client-name" type="button" class="ml-1 hidden font-bold underline">
@@ -386,16 +386,22 @@
               </button>
             </div>
           </div>
-          <input id="nom" name="nom" type="text" placeholder="Nom du client (facultatif)"
-            class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
-          <label for="client-email" class="block text-sm font-semibold">E-mail du client (facultatif)</label>
-          <input id="client-email" name="email" type="email" maxlength="254" autocomplete="email"
-            placeholder="nom@exemple.com"
-            class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+          <label for="nom" class="block text-sm font-semibold">Nom du client <span class="font-normal text-slate-400">(facultatif)</span>
+            <input id="nom" name="nom" type="text" placeholder="Nom complet"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-teal-600">
+          </label>
+          <label for="client-email" class="block text-sm font-semibold">E-mail du client <span class="font-normal text-slate-400">(facultatif)</span>
+            <input id="client-email" name="email" type="email" maxlength="254" autocomplete="email"
+              placeholder="nom@exemple.com"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-teal-600">
+          </label>
           <label class="flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-950">
             <input id="whatsapp-opt-in" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-green-700">
             <span>Le client accepte qu’un message WhatsApp soit préparé quand l’appareil est prêt. L’envoi sera confirmé dans WhatsApp.</span>
           </label>
+          </div>
+          <div class="space-y-3 lg:rounded-2xl lg:border lg:border-slate-100 lg:p-5">
+          <h3 class="text-sm font-bold uppercase tracking-wide text-slate-500">Appareil et réparation</h3>
           <div>
             <label for="type-appareil" class="mb-1 block text-sm font-semibold">Type d’appareil</label>
             <select id="type-appareil" name="type_appareil" required
@@ -406,8 +412,6 @@
               <option value="AUTRE">Autre appareil</option>
             </select>
           </div>
-          </div>
-          <div class="space-y-3">
           <div>
             <label for="marque" class="mb-2 block text-sm font-semibold">Marque</label>
             <div id="brands" class="mb-2 flex flex-wrap gap-2" aria-label="Marques populaires"></div>
@@ -416,8 +420,10 @@
               class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
             <datalist id="brand-suggestions"></datalist>
           </div>
-          <input id="modele" name="modele" type="text" maxlength="100" placeholder="Modèle (facultatif, ex. Spark 10)"
-            class="w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+          <label for="modele" class="block text-sm font-semibold">Modèle <span class="font-normal text-slate-400">(facultatif)</span>
+            <input id="modele" name="modele" type="text" maxlength="100" placeholder="Ex. Spark 10"
+              class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 outline-none focus:border-teal-600">
+          </label>
           <div>
             <p class="mb-2 text-sm font-semibold">Panne</p>
             <div id="faults" class="flex flex-wrap gap-2">
@@ -720,7 +726,7 @@
           <p id="device-photo-guidance" class="mt-3 text-xs text-slate-500">Choisissez une photo puis confirmez son enregistrement. Les photos sont réduites avant envoi.</p>
         </section>
 
-        <section class="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
+        <section id="device-payment-summary" class="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
           <h3 class="mb-3 font-black">Paiements</h3>
           <div class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
             <p><span class="block text-slate-500">Reçu en USD</span><strong id="device-paid-usd"></strong></p>
@@ -775,10 +781,10 @@
 
         <section id="device-approval" class="hidden rounded-2xl bg-white p-4 shadow-sm sm:p-5">
           <h3 class="mb-3 font-black">Acte de restitution et signature</h3>
-          <p id="device-approval-clause" class="text-sm text-slate-700"></p>
+          <p id="device-approval-clause" class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700"></p>
           <p id="device-approval-date" class="mt-2 text-xs text-slate-500"></p>
           <p class="mt-4 text-sm font-bold">Signature du client</p>
-          <img id="device-signature" alt="Signature du client" class="mt-2 hidden max-h-80 w-full rounded-xl border border-slate-200 bg-white object-contain p-2">
+          <img id="device-signature" alt="Signature du client" class="mt-2 hidden max-h-64 w-full rounded-xl border-2 border-slate-200 bg-slate-50 object-contain p-4">
           <p id="device-signature-missing" class="mt-3 hidden text-sm text-amber-700">La signature n’est pas disponible pour ce dossier.</p>
         </section>
       </div>

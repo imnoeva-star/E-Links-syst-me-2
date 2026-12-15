@@ -473,28 +473,59 @@ button:focus-visible {
     min-width: 0;
   }
 
+  #app-content > *,
+  #page-dashboard > *,
+  #page-report > *,
+  #page-new > *,
+  #page-archive > * {
+    min-width: 0;
+  }
+
   #page-dashboard:not(.hidden) {
     display: grid;
-    grid-template-columns: minmax(0, 1.7fr) minmax(17rem, .9fr);
+    grid-template-columns: minmax(0, 1.65fr) minmax(18rem, .9fr);
     align-items: start;
     gap: 1.25rem;
   }
 
   #page-dashboard > section:first-child {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: start;
-    gap: 1rem;
+    gap: .875rem;
     margin: 0;
   }
 
   #page-dashboard > section:first-child > article {
-    grid-column: auto;
+    min-width: 0;
     margin: 0;
+  }
+
+  #page-dashboard > section:first-child > article:first-child {
+    grid-column: 1 / -1;
+  }
+
+  #page-dashboard > section:first-child > article:nth-child(2) {
+    grid-column: span 2;
+  }
+
+  #page-dashboard > section:first-child > article:first-child > div:last-child > div:last-child {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #page-dashboard > section:last-child,
+  #priority-list,
+  #priority-list > * {
+    min-width: 0;
+  }
+
+  #priority-list > * {
+    overflow-wrap: anywhere;
   }
 
   #page-dashboard > section:last-child {
     align-self: start;
+    padding: 1.125rem;
   }
 
   #page-report:not(.hidden) {
@@ -506,6 +537,111 @@ button:focus-visible {
 
   #page-report > :nth-child(-n + 4) {
     grid-column: 1 / -1;
+  }
+
+  #page-report > section:first-child {
+    padding: 1rem 1.25rem;
+  }
+
+  #page-report > section:first-child h2 {
+    margin-top: .35rem;
+    font-size: 1.25rem;
+  }
+
+  #page-report > article:first-of-type {
+    padding: 1rem;
+  }
+
+  #page-report > article:first-of-type > div:last-child {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .75rem;
+  }
+
+  #page-report > article:first-of-type > div:last-child > section {
+    min-width: 0;
+    padding: .875rem;
+  }
+
+  #report-chart-panel {
+    display: grid;
+    grid-template-columns: minmax(12rem, .9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: .75rem 1rem;
+  }
+
+  #report-chart-panel > div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  #report-chart-panel > div:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+    place-self: center;
+  }
+
+  #report-chart-panel > div:nth-child(2) > div {
+    width: 12rem;
+    height: 12rem;
+  }
+
+  #report-chart-panel > div:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+    text-align: left;
+  }
+
+  #report-breakdown-panel {
+    align-self: stretch;
+    padding: 1rem;
+  }
+
+  #report-legend {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
+  }
+
+  #report-legend > * {
+    min-width: 0;
+    padding: .625rem .75rem;
+  }
+
+  #page-new > section {
+    padding: 1.5rem;
+  }
+
+  #intake-form {
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  #intake-form > div {
+    min-width: 0;
+  }
+
+  #intake-form h3 {
+    padding-bottom: .65rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  #page-archive > section:first-child,
+  #page-archive > section:nth-child(2) {
+    padding: 1.125rem 1.25rem;
+  }
+
+  #page-archive #archive-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #archive-list > li {
+    min-width: 0;
+  }
+
+  #archive-list > li *,
+  #waiting-list > li *,
+  #removed-list > li * {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   #page-settings:not(.hidden) {
@@ -537,10 +673,18 @@ button:focus-visible {
 
   #device-dialog .device-dialog-content {
     display: grid;
-    max-width: 80rem;
+    width: min(calc(100% - 3rem), 80rem);
+    max-width: none;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "edit edit"
+      "details photos"
+      "summary photos"
+      "qr payment"
+      "approval approval";
     align-items: start;
     gap: 1.25rem;
+    padding: 1.5rem 0 2rem;
   }
 
   #device-dialog .device-dialog-content > * {
@@ -548,9 +692,35 @@ button:focus-visible {
     margin-top: 0;
   }
 
-  #device-edit-section,
+  #device-dialog > header {
+    padding-inline: max(1.5rem, calc((100% - 80rem) / 2));
+  }
+
+  #device-edit-section { grid-area: edit; }
+  #device-payments-section { grid-area: details; }
+  #device-photos-section { grid-area: photos; }
+  #device-payment-summary { grid-area: summary; }
+  #device-qr-section { grid-area: qr; }
+  #payment-form { grid-area: payment; }
+  #device-approval { grid-area: approval; }
+
+  #device-dialog img {
+    max-width: 100%;
+  }
+
+  #device-photo-before-form,
+  #device-photo-after-form {
+    min-width: 0;
+    overflow: hidden;
+  }
+
   #device-approval {
-    grid-column: 1 / -1;
+    padding: 1.25rem;
+  }
+
+  #device-signature {
+    max-width: 46rem;
+    margin-inline: auto;
   }
 }
 
@@ -562,7 +732,7 @@ button:focus-visible {
   }
 
   #page-dashboard:not(.hidden) {
-    grid-template-columns: minmax(0, 1.9fr) minmax(20rem, .8fr);
+    grid-template-columns: minmax(0, 1.65fr) minmax(20rem, .9fr);
     gap: 1.5rem;
   }
 }
