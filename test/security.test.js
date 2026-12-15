@@ -131,6 +131,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="removed-list"/);
   assert.match(html, /id="app-main"/);
   assert.match(html, /id="device-dialog" aria-labelledby="device-title" class="hidden min-h-screen/);
+  assert.match(html, /id="device-loading"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(html, /id="device-close"[^>]*aria-label="Fermer le dossier"/);
   assert.match(html, /id="device-save-close"/);
   assert.match(html, /id="device-save-close"[^>]*bg-blue-700/);
@@ -273,7 +274,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v47/);
+  assert.match(serviceWorkerText, /atelier-express-v48/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -309,6 +310,26 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(trackingScriptText, /currentStatus === 'PRET' \|\| currentStatus === 'LIVRE'/);
   assert.doesNotMatch(trackingScriptText, /tracking-step|showMessage\('Le suivi est à jour\.'/);
   assert.match(trackingScriptText, /PushManager/);
+});
+
+test('opening a repair shows a loading state and does not wait for its photos', async () => {
+  await startServer();
+  const response = await fetch(`${baseUrl}/app.js`);
+  const script = await response.text();
+  const openStart = script.indexOf('async function openDevice');
+  const openEnd = script.indexOf("\n$('#device-edit-toggle')", openStart);
+  assert.equal(response.status, 200);
+  assert.notEqual(openStart, -1);
+  assert.notEqual(openEnd, -1);
+
+  const openDeviceSource = script.slice(openStart, openEnd);
+  assert.ok(
+    openDeviceSource.indexOf("deviceView.classList.remove('hidden')") <
+      openDeviceSource.indexOf('await request(`/api/appareils/${id}`)'),
+  );
+  assert.doesNotMatch(openDeviceSource, /await (?:Promise\.all\(|loadDevicePhoto\()/);
+  assert.match(openDeviceSource, /void loadDevicePhoto\(device, 'avant', openSequence\)/);
+  assert.match(openDeviceSource, /void loadDevicePhoto\(device, 'apres', openSequence\)/);
 });
 
 test('Render blueprint deploys commits automatically', () => {

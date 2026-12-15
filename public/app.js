@@ -2606,13 +2606,16 @@ async function loadDevicePhoto(device, type, openSequence = deviceOpenSequence) 
   const image = $(`#device-photo-${fieldName}-preview`);
   const viewer = $(`#device-photo-${fieldName}-viewer`);
   const empty = $(`#device-photo-${fieldName}-empty`);
+  const message = $(`#device-photo-${fieldName}-message`);
   const hasPhoto = Boolean(device[`has_photo_${type}`]);
   viewer.classList.toggle('hidden', !hasPhoto);
   empty.classList.toggle('hidden', hasPhoto);
+  image.removeAttribute('src');
   if (!hasPhoto) {
-    image.removeAttribute('src');
+    message.textContent = '';
     return;
   }
+  message.textContent = 'Chargement de la photo…';
   try {
     const cachedPhoto = device[`photo_${type}_data`];
     const photo = (state.isOffline || !navigator.onLine) && cachedPhoto
@@ -2620,11 +2623,13 @@ async function loadDevicePhoto(device, type, openSequence = deviceOpenSequence) 
       : await request(`/api/appareils/${device.id}/photos/${type}`);
     if (openSequence !== deviceOpenSequence || activeDeviceId !== device.id) return;
     image.src = photo.data_url;
+    message.textContent = '';
   } catch (error) {
     if (openSequence !== deviceOpenSequence || activeDeviceId !== device.id) return;
     viewer.classList.add('hidden');
     empty.classList.remove('hidden');
     empty.textContent = `Photo indisponible : ${error.message}`;
+    message.textContent = 'La photo n’a pas pu être chargée.';
   }
 }
 
@@ -2659,6 +2664,22 @@ function renderDevicePaymentSummary(device, isReadOnly) {
 
 async function openDevice(id, trigger = null) {
   const openSequence = ++deviceOpenSequence;
+  const deviceView = $('#device-dialog');
+  const deviceContent = $('.device-dialog-content');
+  if (deviceView.classList.contains('hidden')) {
+    deviceReturnScrollY = window.scrollY;
+    deviceReturnFocus = trigger && trigger.matches('button') ? trigger : null;
+    window.history.pushState({ appDeviceDialog: true }, '', window.location.href);
+    deviceHistoryEntry = true;
+    $('#app-main').classList.add('hidden');
+    deviceView.classList.remove('hidden');
+    window.scrollTo(0, 0);
+  }
+  $('#device-loading').classList.remove('hidden');
+  deviceContent.classList.add('hidden');
+  $('#device-title').textContent = 'Chargement du dossier…';
+  $('#device-client').textContent = '';
+  $('#device-title').focus();
   try {
     const device = await request(`/api/appareils/${id}`);
     if (openSequence !== deviceOpenSequence) return null;
@@ -2712,11 +2733,6 @@ async function openDevice(id, trigger = null) {
     $('#device-photo-after-message').textContent = '';
     $('#device-photo-before-empty').textContent = 'Aucune photo avant enregistrée.';
     $('#device-photo-after-empty').textContent = 'Aucune photo après enregistrée.';
-    await Promise.all([
-      loadDevicePhoto(device, 'avant', openSequence),
-      loadDevicePhoto(device, 'apres', openSequence),
-    ]);
-    if (openSequence !== deviceOpenSequence) return null;
     $('#device-qr-section').classList.toggle('hidden', isReadOnly);
     $('#device-qr-result').classList.add('hidden');
     $('#device-qr-message').textContent = '';
@@ -2738,20 +2754,15 @@ async function openDevice(id, trigger = null) {
     $('#payment-amount').value = '';
     $('#payment-currency').value = 'USD';
     updatePaymentPlaceholder();
-    const deviceView = $('#device-dialog');
-    if (deviceView.classList.contains('hidden')) {
-      deviceReturnScrollY = window.scrollY;
-      deviceReturnFocus = trigger && trigger.matches('button') ? trigger : null;
-      window.history.pushState({ appDeviceDialog: true }, '', window.location.href);
-      deviceHistoryEntry = true;
-      $('#app-main').classList.add('hidden');
-      deviceView.classList.remove('hidden');
-      window.scrollTo(0, 0);
-    }
+    $('#device-loading').classList.add('hidden');
+    deviceContent.classList.remove('hidden');
     $('#device-title').focus();
+    void loadDevicePhoto(device, 'avant', openSequence);
+    void loadDevicePhoto(device, 'apres', openSequence);
     return device;
   } catch (error) {
     if (openSequence !== deviceOpenSequence) return null;
+    closeDevice();
     alert(error.message);
     return null;
   }
