@@ -143,7 +143,8 @@ test('static app includes local production CSS and the technician login', async 
   assert.doesNotMatch(html, /id="device-archive-button"|Archiver ce dossier/);
   assert.match(html, /id="type-appareil"/);
   assert.match(html, /id="brand-suggestions"/);
-  assert.match(html, /id="personal-net-usd"/);
+  assert.match(html, /id="personal-income-usd"/);
+  assert.doesNotMatch(html, /personal-net-|Mon net estimé|Net gardé|Net avant pièces/);
   assert.match(html, /id="device-photo-before-viewer"[^>]*data-photo-viewer/);
   assert.match(html, /id="device-photo-after-viewer"[^>]*data-photo-viewer/);
   assert.match(html, /id="photo-lightbox"/);
@@ -274,7 +275,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v49/);
+  assert.match(serviceWorkerText, /atelier-express-v50/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);

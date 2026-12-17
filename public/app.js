@@ -21,6 +21,7 @@ const deviceTypeNames = {
   AUTRE: 'Autre appareil',
 };
 const devicePhotoFieldNames = { avant: 'before', apres: 'after' };
+const devicePhotoLabels = { avant: 'photo 1', apres: 'photo 2' };
 const brandSuggestions = {
   TELEPHONE: {
     popular: ['Tecno', 'Infinix', 'Samsung', 'iPhone', 'Itel', 'Xiaomi'],
@@ -64,7 +65,6 @@ const state = {
   reportPeriod: 'week',
   reportCurrency: 'USD',
   reportData: null,
-  personalReportData: null,
   workshopSettings: { statistiques_depuis: null },
 };
 
@@ -256,7 +256,7 @@ async function saveDevicePhoto(type, form) {
   const message = $(`#device-photo-${fieldName}-message`);
   const file = input.files[0];
   if (!activeDeviceId || !file) {
-    message.textContent = 'Prenez ou choisissez une photo avant de continuer.';
+    message.textContent = 'Sélectionnez une photo pour l’enregistrer.';
     return;
   }
   if (activeDeviceReadOnly) {
@@ -304,7 +304,7 @@ async function saveDevicePhoto(type, form) {
     devicePhotoUploads.delete(type);
     input.disabled = false;
     button.disabled = false;
-    button.textContent = `Enregistrer la photo ${type === 'avant' ? 'avant' : 'après'}`;
+    button.textContent = `Enregistrer la ${devicePhotoLabels[type]}`;
   }
 }
 
@@ -335,8 +335,8 @@ $('#device-photo-after-form').addEventListener('submit', (event) => {
     image.src = previewUrl;
     viewer.classList.remove('hidden');
     empty.classList.add('hidden');
-    const label = type === 'avant' ? 'avant' : 'après';
-    message.textContent = `Photo sélectionnée. Appuyez sur « Enregistrer la photo ${label} » pour confirmer.`;
+    const label = devicePhotoLabels[type];
+    message.textContent = `Photo sélectionnée. Appuyez sur « Enregistrer la ${label} » pour confirmer.`;
     message.className = 'text-xs text-slate-600';
   });
 });
@@ -1679,20 +1679,12 @@ $('#logout').addEventListener('click', async () => {
 async function loadDashboard() {
   const queue = await OfflineStore.getQueue();
   const hasPendingOperations = queue.length > 0;
-  const [data, personal] = await Promise.all([
-    hasPendingOperations ? offlineDashboard() : request('/api/dashboard'),
-    hasPendingOperations
-      ? offlinePersonalReport('week')
-      : request('/api/reports/personal?period=week'),
-  ]);
+  const data = hasPendingOperations ? await offlineDashboard() : await request('/api/dashboard');
   const syncNote = $('#dashboard-sync-note');
   syncNote.classList.toggle('hidden', !hasPendingOperations);
   $('#revenue-usd').textContent = formatMoney(data.chiffre_semaine_usd, 'USD');
   $('#revenue-cdf').textContent = formatMoney(data.chiffre_semaine_cdf, 'CDF');
   $('#revenue-eur').textContent = formatMoney(data.chiffre_semaine_eur, 'EUR');
-  $('#dashboard-net-usd').textContent = formatMoney(personal.net_usd, 'USD');
-  $('#dashboard-net-cdf').textContent = formatMoney(personal.net_cdf, 'CDF');
-  $('#dashboard-net-eur').textContent = formatMoney(personal.net_eur, 'EUR');
   renderRevenueCharts(data.encaissements_journaliers);
   $('#pending-count').textContent = data.appareils_attente;
   $('#urgent-count').textContent = `${data.urgents} urgent${Number(data.urgents) > 1 ? 's' : ''}`;
@@ -1845,7 +1837,6 @@ function renderRevenueReport(data) {
 }
 
 function renderPersonalReport(data) {
-  state.personalReportData = data;
   const labels = {
     day: 'Aujourd’hui',
     week: 'Cette semaine',
@@ -1859,8 +1850,6 @@ function renderPersonalReport(data) {
       formatMoney(data[`encaissements_${currency}`], suffix);
     $('#personal-costs-' + currency).textContent =
       formatMoney(data[`depenses_${currency}`], suffix);
-    $('#personal-net-' + currency).textContent =
-      formatMoney(data[`net_${currency}`], suffix);
   });
 }
 
@@ -2039,8 +2028,8 @@ $('#ready-notification-dialog').addEventListener('click', (event) => {
 
 function addDevicePhotoThumbnails(container, device) {
   const photos = [
-    ['avant', 'Avant réparation', device.photo_avant_data],
-    ['apres', 'Après réparation', device.photo_apres_data],
+    ['avant', 'Photo 1 de l’appareil', device.photo_avant_data],
+    ['apres', 'Photo 2 de l’appareil', device.photo_apres_data],
   ].filter(([type]) => device[`has_photo_${type}`]);
   if (!photos.length) return;
   const row = document.createElement('div');
@@ -2731,8 +2720,8 @@ async function openDevice(id, trigger = null) {
     $('#device-photo-after').value = '';
     $('#device-photo-before-message').textContent = '';
     $('#device-photo-after-message').textContent = '';
-    $('#device-photo-before-empty').textContent = 'Aucune photo avant enregistrée.';
-    $('#device-photo-after-empty').textContent = 'Aucune photo après enregistrée.';
+    $('#device-photo-before-empty').textContent = 'Aucune photo enregistrée.';
+    $('#device-photo-after-empty').textContent = 'Aucune photo enregistrée.';
     $('#device-qr-section').classList.toggle('hidden', isReadOnly);
     $('#device-qr-result').classList.add('hidden');
     $('#device-qr-message').textContent = '';
