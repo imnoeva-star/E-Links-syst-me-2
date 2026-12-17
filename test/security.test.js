@@ -229,6 +229,9 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /await Promise\.all\(\[loadDevices\('archive'\), loadDashboard\(\)\]\)/);
   assert.match(scriptText, /button\.classList\.toggle\('bg-blue-700', active\)/);
   assert.match(scriptText, /async function showWaitingRoomOnDeposits\(\)/);
+  assert.match(scriptText, /installBannerWasVisibleBeforeDevice = !installBanner\.hidden/);
+  assert.match(scriptText, /hideInstallBanner\(false, true\)/);
+  assert.match(scriptText, /if \(!\$\('#device-dialog'\)\.classList\.contains\('hidden'\)\) \{\s*window\.setTimeout\(showInstallBanner, 250\)/);
   const saveDeviceCloseHandler = scriptText.slice(
     scriptText.indexOf("$('#device-save-close').addEventListener"),
     scriptText.indexOf("document.addEventListener('keydown'", scriptText.indexOf("$('#device-save-close').addEventListener")),
@@ -296,7 +299,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="icon" type="image\/svg\+xml" href="\/icon\.svg"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v54/);
+  assert.match(serviceWorkerText, /atelier-express-v55/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);

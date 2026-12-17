@@ -2657,6 +2657,7 @@ let deviceOpenSequence = 0;
 let deviceReturnScrollY = 0;
 let deviceReturnFocus = null;
 let deviceHistoryEntry = false;
+let installBannerWasVisibleBeforeDevice = false;
 
 async function loadDevicePhoto(device, type, openSequence = deviceOpenSequence) {
   const fieldName = devicePhotoFieldNames[type];
@@ -2734,6 +2735,10 @@ async function openDevice(id, trigger = null) {
   if (deviceView.classList.contains('hidden')) {
     deviceReturnScrollY = window.scrollY;
     deviceReturnFocus = trigger && trigger.matches('button') ? trigger : null;
+    installBannerWasVisibleBeforeDevice = !installBanner.hidden;
+    if (installBannerWasVisibleBeforeDevice) {
+      hideInstallBanner(false, true);
+    }
     window.history.pushState({ appDeviceDialog: true }, '', window.location.href);
     deviceHistoryEntry = true;
     $('#app-main').classList.add('hidden');
@@ -2965,6 +2970,10 @@ function closeDevice({ fromHistory = false, returnToWaiting = false } = {}) {
     window.history.replaceState(null, '', window.location.href);
   }
   deviceHistoryEntry = false;
+  if (installBannerWasVisibleBeforeDevice) {
+    installBannerWasVisibleBeforeDevice = false;
+    showInstallBanner();
+  }
   return true;
 }
 
@@ -3664,6 +3673,10 @@ function installInstructions() {
 
 function showInstallBanner() {
   if (installBannerDismissed || isAppInstalled()) return;
+  if (!$('#device-dialog').classList.contains('hidden')) {
+    window.setTimeout(showInstallBanner, 250);
+    return;
+  }
   if ($('#e-links-intro').dataset.dismissed !== 'true') {
     window.setTimeout(showInstallBanner, 250);
     return;
@@ -3679,10 +3692,14 @@ function showInstallBanner() {
   });
 }
 
-function hideInstallBanner(dismissed = false) {
+function hideInstallBanner(dismissed = false, immediate = false) {
   if (dismissed) installBannerDismissed = true;
   installBanner.setAttribute('aria-hidden', 'true');
   installBanner.classList.add('translate-y-8', 'opacity-0');
+  if (immediate) {
+    installBanner.hidden = true;
+    return;
+  }
   window.setTimeout(() => {
     installBanner.hidden = true;
   }, 320);
