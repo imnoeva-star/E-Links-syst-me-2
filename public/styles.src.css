@@ -6,6 +6,10 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+#pwa-install-banner[hidden] {
+  display: none;
+}
+
 button:not(:disabled) {
   transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
 }

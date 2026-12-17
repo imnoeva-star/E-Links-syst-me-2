@@ -3702,6 +3702,7 @@ function showInstallBanner() {
   installAction.textContent = deferredInstallPrompt ? 'Installer' : 'Comment faire';
   installBanner.hidden = false;
   installBanner.setAttribute('aria-hidden', 'false');
+  installBanner.classList.remove('pointer-events-none');
   requestAnimationFrame(() => {
     installBanner.classList.remove('translate-y-8', 'opacity-0');
   });
@@ -3710,7 +3711,7 @@ function showInstallBanner() {
 function hideInstallBanner(dismissed = false, immediate = false) {
   if (dismissed) installBannerDismissed = true;
   installBanner.setAttribute('aria-hidden', 'true');
-  installBanner.classList.add('translate-y-8', 'opacity-0');
+  installBanner.classList.add('translate-y-8', 'opacity-0', 'pointer-events-none');
   if (immediate) {
     installBanner.hidden = true;
     return;

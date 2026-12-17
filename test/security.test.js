@@ -175,6 +175,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.equal(css.status, 200);
   const cssText = await css.text();
   assert.match(cssText, /\.hidden\s*\{/);
+  assert.match(cssText, /#pwa-install-banner\[hidden\]\s*\{\s*display:\s*none\s*;?\s*\}/);
   assert.match(cssText, /\.tracking-status-card\[data-status=["']?EN_COURS["']?\]/);
   assert.match(cssText, /\.tracking-notification/);
   assert.match(cssText, /button:not\(:disabled\):active/);
