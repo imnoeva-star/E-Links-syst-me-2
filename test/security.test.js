@@ -90,6 +90,7 @@ test('static app includes local production CSS and the technician login', async 
   const html = await page.text();
   assert.equal(page.status, 200);
   assert.match(html, /name="theme-color" content="#f1f5f9"/);
+  assert.match(html, /rel="icon" type="image\/svg\+xml" href="\/icon\.svg"/);
   assert.match(html, /<e-links-intro id="e-links-intro"><\/e-links-intro>/);
   assert.match(html, /src="\/e-links-intro\.js"/);
   assert.match(html, /href="\/e-links-intro\.css"/);
@@ -112,6 +113,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="password-recovery-form"/);
   assert.match(html, /id="password-reset-form"/);
   assert.match(html, /id="client-email"/);
+  assert.match(html, /id="pwa-install-banner"/);
   assert.doesNotMatch(html, /email-opt-in|e-mail automatique/);
   assert.doesNotMatch(html, /Équipe et comptes|id="page-team"|id="technician-form"/);
   assert.match(html, /maxlength="12" required/);
@@ -120,6 +122,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="archive-next"/);
   assert.match(html, /id="settings-menu-link"/);
   assert.match(html, /id="statistics-start-date"/);
+  assert.match(html, /id="workshop-whatsapp-app"/);
   assert.match(html, /id="export-data"/);
   assert.match(html, /id="export-data-pdf"/);
   assert.match(html, /Télécharger la sauvegarde complète \(JSON\)/);
@@ -242,6 +245,7 @@ test('static app includes local production CSS and the technician login', async 
     introText.indexOf('</div>\n          </div>'),
   );
   assert.equal((brandScene.match(/class="e-links-intro-bubble e-links-intro-brand-bubble/g) || []).length, 3);
+  assert.match(brandScene, /src="\/icon-192\.png"/);
   assert.match(
     introText,
     /<div class="e-links-intro-greeting-stage" hidden>\s*<p class="e-links-intro-greeting" aria-hidden="true"><\/p>\s*<\/div>/,
@@ -273,12 +277,18 @@ test('static app includes local production CSS and the technician login', async 
   }
   const pageHtml = await (await fetch(`${baseUrl}/`)).text();
   assert.match(pageHtml, /rel="apple-touch-icon" href="\/icon-192\.png"/);
+  assert.match(pageHtml, /rel="icon" type="image\/svg\+xml" href="\/icon\.svg"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v51/);
+  assert.match(serviceWorkerText, /atelier-express-v53/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
+  const appScript = await fetch(`${baseUrl}/app.js`);
+  assert.equal(appScript.status, 200);
+  const appScriptText = await appScript.text();
+  assert.match(appScriptText, /beforeinstallprompt/);
+  assert.match(appScriptText, /appinstalled/);
   const reportScript = await fetch(`${baseUrl}/backup-report.js`);
   assert.equal(reportScript.status, 200);
   const reportCss = await fetch(`${baseUrl}/backup-report.css`);
@@ -563,6 +573,11 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
   const queries = [];
   const transactionQueries = [];
   let linkedRepairsExist = true;
+  const workshopSettings = {
+    statistiques_depuis: '2026-11-20',
+    whatsapp_numero_atelier: null,
+    whatsapp_application: 'WHATSAPP',
+  };
   let authenticatedTechnician = { ...AUTHENTICATED_TECHNICIAN };
   db.query = async (sql, values = []) => {
     if (sql.includes('sessions_techniciens')) {
@@ -570,10 +585,13 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
     }
     queries.push({ sql, values });
     if (sql.includes('SELECT statistiques_depuis::text AS statistiques_depuis')) {
-      return { rows: [{ statistiques_depuis: '2026-11-20' }], rowCount: 1 };
+      return { rows: [{ ...workshopSettings }], rowCount: 1 };
     }
     if (sql.includes('INSERT INTO parametres_atelier')) {
-      return { rows: [{ statistiques_depuis: values[1] }], rowCount: 1 };
+      if (values[4]) workshopSettings.statistiques_depuis = values[1];
+      if (values[5]) workshopSettings.whatsapp_numero_atelier = values[2];
+      if (values[6]) workshopSettings.whatsapp_application = values[3];
+      return { rows: [{ ...workshopSettings }], rowCount: 1 };
     }
     if (sql.includes('UPDATE appareils_reparation') && sql.includes('archived_at = NULL')) {
       return { rows: [{ id: '00000000-0000-4000-8000-000000000033', updated_at: '2026-11-22T12:00:00.000Z' }], rowCount: 1 };
@@ -607,7 +625,7 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
   try {
     const settings = await request('/api/settings');
     assert.equal(settings.status, 200);
-    assert.deepEqual(await settings.json(), { statistiques_depuis: '2026-11-20' });
+    assert.deepEqual(await settings.json(), workshopSettings);
     assert.deepEqual(queries.find((entry) => entry.sql.includes('SELECT statistiques_depuis::text')).values, [accountId]);
 
     const invalidDate = await request('/api/settings', {
@@ -626,7 +644,71 @@ test('workshop settings, exports, and archived-device restoration stay scoped to
     assert.deepEqual(queries.find((entry) => entry.sql.includes('INSERT INTO parametres_atelier')).values, [
       accountId,
       '2026-11-21',
+      null,
+      'WHATSAPP',
+      true,
+      false,
+      false,
     ]);
+    assert.match(
+      queries.find((entry) => entry.sql.includes('INSERT INTO parametres_atelier')).sql,
+      /CASE WHEN \$5::boolean/,
+    );
+
+    const updatedWhatsapp = await request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp_numero_atelier: '0812 345 678' }),
+    });
+    assert.equal(updatedWhatsapp.status, 200);
+    assert.deepEqual(await updatedWhatsapp.json(), {
+      statistiques_depuis: '2026-11-21',
+      whatsapp_numero_atelier: '243812345678',
+      whatsapp_application: 'WHATSAPP',
+    });
+    assert.deepEqual(queries.filter((entry) => entry.sql.includes('INSERT INTO parametres_atelier'))[1].values, [
+      accountId,
+      null,
+      '243812345678',
+      'WHATSAPP',
+      false,
+      true,
+      false,
+    ]);
+
+    const updatedWhatsappApplication = await request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp_application: 'WHATSAPP_BUSINESS' }),
+    });
+    assert.equal(updatedWhatsappApplication.status, 200);
+    assert.deepEqual(await updatedWhatsappApplication.json(), {
+      statistiques_depuis: '2026-11-21',
+      whatsapp_numero_atelier: '243812345678',
+      whatsapp_application: 'WHATSAPP_BUSINESS',
+    });
+    assert.deepEqual(queries.filter((entry) => entry.sql.includes('INSERT INTO parametres_atelier'))[2].values, [
+      accountId,
+      null,
+      null,
+      'WHATSAPP_BUSINESS',
+      false,
+      false,
+      true,
+    ]);
+
+    const invalidWhatsapp = await request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp_numero_atelier: 'abc' }),
+    });
+    assert.equal(invalidWhatsapp.status, 400);
+    const invalidWhatsappApplication = await request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp_application: 'UNKNOWN' }),
+    });
+    assert.equal(invalidWhatsappApplication.status, 400);
 
     const backup = await request('/api/export');
     assert.equal(backup.status, 200);
@@ -1268,6 +1350,8 @@ test('repair intake rejects malformed optional email and photos before database 
       { email: 'not-an-email' },
       { photo_avant: 'data:image/jpeg;base64,not-a-photo' },
       { prix_devise: 'GBP' },
+      { type_appareil: 'TABLETTE', imei: '12345' },
+      { type_appareil: 'ORDINATEUR', imei: '123456789012345' },
     ].entries()) {
       const response = await fetch(`${baseUrl}/api/appareils`, {
         method: 'POST',
@@ -1281,6 +1365,49 @@ test('repair intake rejects malformed optional email and photos before database 
       assert.equal(response.status, 400);
     }
     assert.equal(businessQueries, 0);
+  } finally {
+    db.query = originalQuery;
+  }
+});
+
+test('repair intake stores a 15-digit IMEI for a tablet', async () => {
+  await startServer();
+  const originalQuery = db.query;
+  const token = crypto.randomBytes(32).toString('hex');
+  let insertedValues;
+  db.query = async (sql, values = []) => {
+    if (sql.includes('sessions_techniciens')) {
+      return { rows: [{ ...AUTHENTICATED_TECHNICIAN }], rowCount: 1 };
+    }
+    if (sql.includes('WHERE a.request_key = $1')) return { rows: [], rowCount: 0 };
+    if (sql.startsWith('WITH client AS')) {
+      insertedValues = values;
+      assert.match(sql, /request_key, prix_devise, imei/);
+      return { rows: [{ id: '00000000-0000-4000-8000-000000000033' }], rowCount: 1 };
+    }
+    throw new Error(`Unexpected query: ${sql}`);
+  };
+  try {
+    const response = await fetch(`${baseUrl}/api/appareils`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE}=${token}`,
+        'Idempotency-Key': '00000000-0000-4000-8000-000000000034',
+      },
+      body: JSON.stringify({
+        telephone: '+243812345678',
+        type_appareil: 'TABLETTE',
+        marque: 'Samsung',
+        modele: 'Galaxy Tab',
+        imei: '123456789012345',
+        panne: 'Écran cassé',
+        prix_convenu: 10,
+        urgent: false,
+      }),
+    });
+    assert.equal(response.status, 201);
+    assert.equal(insertedValues[18], '123456789012345');
   } finally {
     db.query = originalQuery;
   }

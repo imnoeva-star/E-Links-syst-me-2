@@ -155,6 +155,8 @@
       stores.meta.put({
         key: 'settings',
         statistiques_depuis: snapshot.settings && snapshot.settings.statistiques_depuis || null,
+        whatsapp_numero_atelier: snapshot.settings && snapshot.settings.whatsapp_numero_atelier || null,
+        whatsapp_application: snapshot.settings && snapshot.settings.whatsapp_application || 'WHATSAPP',
       });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);

@@ -500,33 +500,85 @@ router.post('/workshops', requireAdmin, async (req, res, next) => {
 router.get('/settings', requireAdmin, async (req, res, next) => {
   try {
     const result = await db.query(
-      'SELECT statistiques_depuis::text AS statistiques_depuis FROM parametres_atelier WHERE account_id = $1',
+      `SELECT statistiques_depuis::text AS statistiques_depuis,
+              whatsapp_numero_atelier, whatsapp_application
+       FROM parametres_atelier WHERE account_id = $1`,
       [req.technicien.account_id],
     );
-    res.json({ statistiques_depuis: result.rows[0]?.statistiques_depuis || null });
+    res.json({
+      statistiques_depuis: result.rows[0]?.statistiques_depuis || null,
+      whatsapp_numero_atelier: result.rows[0]?.whatsapp_numero_atelier || null,
+      whatsapp_application: result.rows[0]?.whatsapp_application || 'WHATSAPP',
+    });
   } catch (error) {
     next(error);
   }
 });
 
 router.patch('/settings', requireAdmin, async (req, res, next) => {
-  const { statistiques_depuis: startDate } = req.body || {};
+  const body = req.body || {};
+  const hasStartDate = Object.prototype.hasOwnProperty.call(body, 'statistiques_depuis');
+  const hasWhatsappNumber = Object.prototype.hasOwnProperty.call(body, 'whatsapp_numero_atelier');
+  const hasWhatsappApplication = Object.prototype.hasOwnProperty.call(body, 'whatsapp_application');
+  const startDate = body.statistiques_depuis;
+  const rawWhatsappNumber = body.whatsapp_numero_atelier;
+  const whatsappNumber = typeof rawWhatsappNumber === 'string' ? rawWhatsappNumber.trim() : '';
+  const normalizedWhatsappNumber = whatsappNumber
+    ? whatsappNotifications.normalizeRecipientTelephone(whatsappNumber)
+    : null;
+  const whatsappApplication = body.whatsapp_application;
   if (
-    (startDate !== null && !validDateOnly(startDate)) ||
+    (hasStartDate && startDate !== null && !validDateOnly(startDate)) ||
     (typeof startDate === 'string' && startDate > kinshasaDateOnly())
   ) {
     return res.status(400).json({ erreur: 'Choisissez une date valide, qui n’est pas dans le futur.' });
   }
+  if (
+    hasWhatsappNumber &&
+    (
+      typeof rawWhatsappNumber !== 'string' ||
+      (whatsappNumber !== '' &&
+        (!/^\+?[0-9\s().-]{7,20}$/.test(whatsappNumber) ||
+          !whatsappNotifications.isValidRecipientTelephone(whatsappNumber)))
+    )
+  ) {
+    return res.status(400).json({ erreur: 'Saisissez un numéro WhatsApp valide au format international.' });
+  }
+  if (
+    hasWhatsappApplication &&
+    !['WHATSAPP', 'WHATSAPP_BUSINESS'].includes(whatsappApplication)
+  ) {
+    return res.status(400).json({ erreur: 'Choisissez WhatsApp normal ou WhatsApp Business.' });
+  }
+  if (!hasStartDate && !hasWhatsappNumber && !hasWhatsappApplication) {
+    return res.status(400).json({ erreur: 'Aucun paramètre à enregistrer.' });
+  }
   try {
     const result = await db.query(
-      `INSERT INTO parametres_atelier (account_id, statistiques_depuis)
-       VALUES ($1, $2::date)
+      `INSERT INTO parametres_atelier
+         (account_id, statistiques_depuis, whatsapp_numero_atelier, whatsapp_application)
+       VALUES ($1, $2::date, $3, $4)
        ON CONFLICT (account_id) DO UPDATE
-         SET statistiques_depuis = EXCLUDED.statistiques_depuis, updated_at = NOW()
-       RETURNING statistiques_depuis::text AS statistiques_depuis`,
-      [req.technicien.account_id, startDate],
+         SET statistiques_depuis = CASE WHEN $5::boolean
+               THEN EXCLUDED.statistiques_depuis ELSE parametres_atelier.statistiques_depuis END,
+             whatsapp_numero_atelier = CASE WHEN $6::boolean
+               THEN EXCLUDED.whatsapp_numero_atelier ELSE parametres_atelier.whatsapp_numero_atelier END,
+             whatsapp_application = CASE WHEN $7::boolean
+               THEN EXCLUDED.whatsapp_application ELSE parametres_atelier.whatsapp_application END,
+             updated_at = NOW()
+       RETURNING statistiques_depuis::text AS statistiques_depuis,
+                 whatsapp_numero_atelier, whatsapp_application`,
+      [
+        req.technicien.account_id,
+        hasStartDate ? startDate : null,
+        hasWhatsappNumber ? normalizedWhatsappNumber : null,
+        hasWhatsappApplication ? whatsappApplication : 'WHATSAPP',
+        hasStartDate,
+        hasWhatsappNumber,
+        hasWhatsappApplication,
+      ],
     );
-    res.json({ statistiques_depuis: result.rows[0].statistiques_depuis });
+    res.json(result.rows[0]);
   } catch (error) {
     next(error);
   }
@@ -633,7 +685,9 @@ router.get('/export', requireAdmin, async (req, res, next) => {
     transactionStarted = true;
     const [settings, clients, appareils, paiements, actes] = await Promise.all([
       client.query(
-        'SELECT statistiques_depuis::text AS statistiques_depuis FROM parametres_atelier WHERE account_id = $1',
+        `SELECT statistiques_depuis::text AS statistiques_depuis,
+                whatsapp_numero_atelier, whatsapp_application
+         FROM parametres_atelier WHERE account_id = $1`,
         [req.technicien.account_id],
       ),
       client.query(
@@ -662,7 +716,11 @@ router.get('/export', requireAdmin, async (req, res, next) => {
       version: 1,
       generated_at: generatedAt.toISOString(),
       account_id: req.technicien.account_id,
-      parametres: settings.rows[0] || { statistiques_depuis: null },
+      parametres: settings.rows[0] || {
+        statistiques_depuis: null,
+        whatsapp_numero_atelier: null,
+        whatsapp_application: 'WHATSAPP',
+      },
       clients: clients.rows,
       appareils_reparation: appareils.rows,
       paiements: paiements.rows,
@@ -1072,7 +1130,9 @@ router.get('/offline/snapshot', async (req, res, next) => {
       [req.technicien.account_id],
     );
     const settings = await client.query(
-      'SELECT statistiques_depuis::text AS statistiques_depuis FROM parametres_atelier WHERE account_id = $1',
+      `SELECT statistiques_depuis::text AS statistiques_depuis,
+              whatsapp_numero_atelier, whatsapp_application
+       FROM parametres_atelier WHERE account_id = $1`,
       [req.technicien.account_id],
     );
     const appareils = await client.query(
@@ -1180,7 +1240,7 @@ router.get('/appareils', async (req, res, next) => {
         ? 'a.archived_at IS NOT NULL'
         : `a.archived_at IS NULL AND a.statut <> 'LIVRE'${statusFilters[status]}`;
   const searchFilter =
-    "($2 = '' OR position(lower($2) in lower(concat_ws(' ', c.nom, c.telephone, a.marque, a.modele, a.panne))) > 0 OR ($3 <> '' AND position($3 in regexp_replace(c.telephone, '[^0-9]', '', 'g')) > 0))";
+    "($2 = '' OR position(lower($2) in lower(concat_ws(' ', c.nom, c.telephone, a.marque, a.modele, a.imei, a.panne))) > 0 OR ($3 <> '' AND position($3 in regexp_replace(c.telephone, '[^0-9]', '', 'g')) > 0))";
   try {
     const listSql =
       `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
@@ -1385,6 +1445,8 @@ router.get('/appareils/:id', async (req, res, next) => {
 router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
   const body = req.body || {};
   const telephone = typeof body.telephone === 'string' ? normalizeTelephone(body.telephone) : '';
+  const hasImei = Object.prototype.hasOwnProperty.call(body, 'imei');
+  const imei = typeof body.imei === 'string' ? body.imei.trim() : '';
   const hasEmail = Object.prototype.hasOwnProperty.call(body, 'email');
   const email = hasEmail && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const hasWhatsappOptIn = Object.prototype.hasOwnProperty.call(body, 'whatsapp_opt_in');
@@ -1397,6 +1459,7 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     (hasEmail && (typeof body.email !== 'string' || !validClientEmail(email))) ||
     (hasWhatsappOptIn && typeof body.whatsapp_opt_in !== 'boolean') ||
     (hasEmailOptIn && typeof body.email_opt_in !== 'boolean') ||
+    (hasImei && body.imei !== null && typeof body.imei !== 'string') ||
     !/^\+?[0-9]{7,20}$/.test(telephone) ||
     (body.whatsapp_opt_in === true &&
       !whatsappNotifications.isValidRecipientTelephone(telephone)) ||
@@ -1405,6 +1468,10 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     body.marque.trim().length > 60 ||
     typeof body.modele !== 'string' ||
     body.modele.trim().length > 100 ||
+    (imei !== '' && (
+      !['TELEPHONE', 'TABLETTE'].includes(body.type_appareil) ||
+      !/^[0-9]{15}$/.test(imei)
+    )) ||
     !isNonEmptyString(body.panne) ||
     body.panne.trim().length > 300 ||
     (body.prix_convenu !== null && (
@@ -1489,10 +1556,14 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
     const updated = await client.query(
       `UPDATE appareils_reparation
        SET type_appareil = $1, marque = $2, modele = $3, panne = $4,
-           prix_convenu = $5, prix_devise = $6, urgent = $7, updated_at = NOW()
+           prix_convenu = $5, prix_devise = $6, urgent = $7,
+           imei = CASE WHEN $10::boolean THEN NULLIF($11::text, '')
+                       WHEN $12::text NOT IN ('TELEPHONE', 'TABLETTE') THEN NULL
+                       ELSE imei END,
+           updated_at = NOW()
        WHERE id = $8 AND account_id = $9 AND archived_at IS NULL AND statut <> 'LIVRE'
        RETURNING id, type_appareil, marque, modele, panne, prix_convenu, prix_devise,
-                 urgent, updated_at::text AS updated_at`,
+                 imei, urgent, updated_at::text AS updated_at`,
       [
         body.type_appareil,
         body.marque.trim(),
@@ -1503,6 +1574,9 @@ router.patch('/appareils/:id/details', requireAdmin, async (req, res, next) => {
         body.urgent,
         req.params.id,
         req.technicien.account_id,
+        hasImei,
+        imei,
+        body.type_appareil,
       ],
     );
     if (!updated.rowCount) {
@@ -1592,6 +1666,7 @@ router.post('/appareils', async (req, res, next) => {
     urgent = false,
   } = body;
   const typeAppareil = body.type_appareil === undefined ? 'TELEPHONE' : body.type_appareil;
+  const imei = typeof body.imei === 'string' ? body.imei.trim() : '';
   const email = body.email === undefined
     ? ''
     : typeof body.email === 'string'
@@ -1618,6 +1693,7 @@ router.post('/appareils', async (req, res, next) => {
     email === null ||
     !validClientEmail(email) ||
     typeof whatsappOptIn !== 'boolean' ||
+    (body.imei !== undefined && body.imei !== null && typeof body.imei !== 'string') ||
     (hasEmailOptIn && typeof body.email_opt_in !== 'boolean') ||
     (emailOptIn && !email) ||
     photoBefore === undefined ||
@@ -1625,6 +1701,12 @@ router.post('/appareils', async (req, res, next) => {
     !DEVICE_TYPES.has(typeAppareil)
   ) {
     return res.status(400).json({ erreur: 'Type, téléphone, marque et panne sont obligatoires ou invalides.' });
+  }
+  if (
+    imei !== '' &&
+    (!['TELEPHONE', 'TABLETTE'].includes(typeAppareil) || !/^[0-9]{15}$/.test(imei))
+  ) {
+    return res.status(400).json({ erreur: 'L’IMEI doit contenir 15 chiffres et concerner un téléphone ou une tablette.' });
   }
   const normalizedTelephone = normalizeTelephone(telephone);
   if (!/^\+?[0-9]{7,20}$/.test(normalizedTelephone)) {
@@ -1668,6 +1750,7 @@ router.post('/appareils', async (req, res, next) => {
         device.type_appareil === typeAppareil &&
         device.marque === marque.trim() &&
         device.modele === modele.trim() &&
+        (device.imei || '') === imei &&
         device.panne === panne.trim() &&
         (!email || device.email === email) &&
         (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&
@@ -1698,9 +1781,9 @@ router.post('/appareils', async (req, res, next) => {
        appareil AS (
          INSERT INTO appareils_reparation
            (id, account_id, client_id, type_appareil, marque, modele, panne,
-            prix_convenu, urgent, request_key, prix_devise)
+            prix_convenu, urgent, request_key, prix_devise, imei)
          SELECT COALESCE($1::uuid, gen_random_uuid()), $10, client.id, $11,
-                $4, $5, $6, $7, $8, $9, $18
+                $4, $5, $6, $7, $8, $9, $18, $19
          FROM client
          ON CONFLICT (account_id, request_key) DO NOTHING
          RETURNING *, updated_at::text AS updated_at
@@ -1734,6 +1817,7 @@ router.post('/appareils', async (req, res, next) => {
         hasEmailOptIn,
         emailOptIn,
         prix_devise,
+        imei || null,
       ],
     );
     if (result.rowCount) {
@@ -1756,6 +1840,7 @@ router.post('/appareils', async (req, res, next) => {
         device.type_appareil === typeAppareil &&
         device.marque === marque.trim() &&
         device.modele === modele.trim() &&
+        (device.imei || '') === imei &&
         device.panne === panne.trim() &&
         (!email || device.email === email) &&
         (!hasWhatsappOptIn || device.whatsapp_opt_in === whatsappOptIn) &&

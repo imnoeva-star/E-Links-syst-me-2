@@ -65,7 +65,11 @@ const state = {
   reportPeriod: 'week',
   reportCurrency: 'USD',
   reportData: null,
-  workshopSettings: { statistiques_depuis: null },
+  workshopSettings: {
+    statistiques_depuis: null,
+    whatsapp_numero_atelier: null,
+    whatsapp_application: 'WHATSAPP',
+  },
 };
 
 async function compressDevicePhoto(file) {
@@ -375,6 +379,7 @@ function deviceSearchText(device) {
     device.telephone,
     device.marque,
     device.modele,
+    device.imei,
     deviceTypeNames[device.type_appareil],
     device.panne,
   ].filter(Boolean).join(' ').toLocaleLowerCase('fr');
@@ -382,6 +387,14 @@ function deviceSearchText(device) {
 
 function normalizedPhone(value) {
   return String(value || '').replace(/\D/g, '');
+}
+
+function updateImeiFields(type, fieldSelector, inputSelector) {
+  const supported = type === 'TELEPHONE' || type === 'TABLETTE';
+  const field = $(fieldSelector);
+  const input = $(inputSelector);
+  field.classList.toggle('hidden', !supported);
+  if (!supported) input.value = '';
 }
 
 function kinshasaDateParts(value) {
@@ -693,12 +706,14 @@ async function offlineRequest(url, options = {}) {
   if (createMatch) {
     const id = body.id || newRequestKey();
     const typeAppareil = body.type_appareil || 'TELEPHONE';
+    const imei = typeof body.imei === 'string' ? body.imei.trim() : '';
     const requestKey = headers.get('Idempotency-Key');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey || '') ||
         !['TELEPHONE', 'TABLETTE', 'ORDINATEUR', 'AUTRE'].includes(typeAppareil) ||
         typeof body.telephone !== 'string' ||
         typeof body.marque !== 'string' || typeof body.panne !== 'string' ||
         typeof body.nom !== 'string' || typeof body.modele !== 'string' ||
+        (body.imei !== undefined && body.imei !== null && typeof body.imei !== 'string') ||
         (body.email !== undefined && typeof body.email !== 'string') ||
         (body.whatsapp_opt_in !== undefined && typeof body.whatsapp_opt_in !== 'boolean') ||
         (body.email_opt_in !== undefined && typeof body.email_opt_in !== 'boolean') ||
@@ -713,7 +728,8 @@ async function offlineRequest(url, options = {}) {
         body.prix_convenu < 0 || body.prix_convenu > 9999999999.99 ||
         Math.round(body.prix_convenu * 100) !== body.prix_convenu * 100 ||
         body.nom.trim().length > 80 || body.modele.trim().length > 100 ||
-        body.marque.trim().length > 60 || body.panne.trim().length > 500) {
+        body.marque.trim().length > 60 || body.panne.trim().length > 500 ||
+        (imei !== '' && (!['TELEPHONE', 'TABLETTE'].includes(typeAppareil) || !/^[0-9]{15}$/.test(imei)))) {
       throw new Error('Vérifiez les informations obligatoires du dépôt avant de l’enregistrer.');
     }
     body.id = id;
@@ -753,6 +769,7 @@ async function offlineRequest(url, options = {}) {
       type_appareil: typeAppareil,
       marque: body.marque,
       modele: body.modele || '',
+      imei: imei || null,
       panne: body.panne,
       statut: 'DEPOT',
       prix_convenu: body.prix_convenu,
@@ -918,6 +935,11 @@ async function cacheOnlineResponse(url, method, data, options = {}, accountId) {
   if (!isCurrentAccount()) return;
   const parsedUrl = new URL(url, window.location.origin);
   if (method === 'GET' && parsedUrl.pathname === '/api/offline/snapshot') {
+    state.workshopSettings = data.settings || {
+      statistiques_depuis: null,
+      whatsapp_numero_atelier: null,
+      whatsapp_application: 'WHATSAPP',
+    };
     await OfflineStore.replaceSnapshot(data, accountId);
     return;
   }
@@ -1989,9 +2011,31 @@ function showReadyNotification(device) {
   const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier. Suivi : ${trackingUrl.href}`;
   state.readyNotificationMessage = message;
   $('#ready-notification-device').textContent = `${deviceName} · ${device.client_nom || 'Client'}`;
+  const senderNumber = state.workshopSettings.whatsapp_numero_atelier;
+  const whatsappApplication = state.workshopSettings.whatsapp_application || 'WHATSAPP';
+  const sender = $('#ready-notification-sender');
+  sender.classList.toggle('hidden', !senderNumber);
+  sender.textContent = senderNumber
+    ? `Numéro d’envoi configuré : +${senderNumber} · ${whatsappApplication === 'WHATSAPP_BUSINESS' ? 'WhatsApp Business' : 'WhatsApp normal'}.`
+    : '';
   $('#ready-copy-message-status').textContent = '';
-  $('#ready-whatsapp-link').href =
-    `https://wa.me/${recipient}?text=${encodeURIComponent(message)}`;
+  const whatsappLink = $('#ready-whatsapp-link');
+  const encodedMessage = encodeURIComponent(message);
+  if (senderNumber && /Android/i.test(navigator.userAgent)) {
+    const appPackage = whatsappApplication === 'WHATSAPP_BUSINESS'
+      ? 'com.whatsapp.w4b'
+      : 'com.whatsapp';
+    const appStoreUrl = `https://play.google.com/store/apps/details?id=${appPackage}`;
+    whatsappLink.href =
+      `intent://send?phone=${recipient}&text=${encodedMessage}` +
+      `#Intent;scheme=whatsapp;package=${appPackage};` +
+      `S.browser_fallback_url=${encodeURIComponent(appStoreUrl)};end`;
+    whatsappLink.textContent =
+      `Ouvrir ${whatsappApplication === 'WHATSAPP_BUSINESS' ? 'WhatsApp Business' : 'WhatsApp'} pour envoyer`;
+  } else {
+    whatsappLink.href = `https://wa.me/${recipient}?text=${encodedMessage}`;
+    whatsappLink.textContent = 'Ouvrir WhatsApp pour envoyer';
+  }
   $('#ready-notification-dialog').showModal();
 }
 
@@ -2388,6 +2432,8 @@ async function loadSettings() {
   await loadRemovedDevices();
   state.workshopSettings = settings;
   $('#statistics-start-date').value = settings.statistiques_depuis || '';
+  $('#workshop-whatsapp-number').value = settings.whatsapp_numero_atelier || '';
+  $('#workshop-whatsapp-app').value = settings.whatsapp_application || 'WHATSAPP';
   $('#statistics-start-date').max = kinshasaDateKey(new Date());
   $('#statistics-start-current').textContent = settings.statistiques_depuis
     ? `Les statistiques commencent le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Africa/Kinshasa' }).format(new Date(`${settings.statistiques_depuis}T12:00:00`))}.`
@@ -2417,10 +2463,46 @@ $('#settings-form').addEventListener('submit', async (event) => {
     await OfflineStore.write('meta', {
       key: 'settings',
       statistiques_depuis: state.workshopSettings.statistiques_depuis,
+      whatsapp_numero_atelier: state.workshopSettings.whatsapp_numero_atelier,
+      whatsapp_application: state.workshopSettings.whatsapp_application || 'WHATSAPP',
     });
     message.textContent = 'Date de départ enregistrée. Les données restent conservées.';
     message.className = 'text-sm text-teal-800';
     await refresh();
+  } catch (error) {
+    message.textContent = error.message;
+    message.className = 'text-sm text-red-700';
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('#whatsapp-settings-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const message = $('#whatsapp-settings-message');
+  const number = $('#workshop-whatsapp-number').value.trim();
+  button.disabled = true;
+  try {
+    message.textContent = 'Enregistrement…';
+    message.className = 'text-sm text-slate-600';
+    state.workshopSettings = await request('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        whatsapp_numero_atelier: number,
+        whatsapp_application: $('#workshop-whatsapp-app').value,
+      }),
+    });
+    $('#workshop-whatsapp-number').value = state.workshopSettings.whatsapp_numero_atelier || '';
+    $('#workshop-whatsapp-app').value = state.workshopSettings.whatsapp_application || 'WHATSAPP';
+    await OfflineStore.write('meta', {
+      key: 'settings',
+      statistiques_depuis: state.workshopSettings.statistiques_depuis,
+      whatsapp_numero_atelier: state.workshopSettings.whatsapp_numero_atelier,
+      whatsapp_application: state.workshopSettings.whatsapp_application || 'WHATSAPP',
+    });
+    message.textContent = 'Numéro WhatsApp de l’atelier enregistré.';
+    message.className = 'text-sm text-teal-800';
   } catch (error) {
     message.textContent = error.message;
     message.className = 'text-sm text-red-700';
@@ -2680,6 +2762,8 @@ async function openDevice(id, trigger = null) {
     $('#device-client').textContent =
       `${device.client_nom || 'Client'} · ${device.telephone}`;
     $('#device-type').textContent = deviceTypeNames[device.type_appareil] || deviceTypeNames.TELEPHONE;
+    $('#device-imei').textContent = device.imei || '';
+    $('#device-imei-row').classList.toggle('hidden', !device.imei);
     $('#device-fault').textContent = device.panne;
     $('#device-status').textContent = statusNames[device.statut];
     $('#device-priority').textContent = device.urgent ? 'Urgent' : 'Normale';
@@ -2704,6 +2788,8 @@ async function openDevice(id, trigger = null) {
     $('#edit-client-email').value = device.email || '';
     $('#edit-whatsapp-opt-in').checked = Boolean(device.whatsapp_opt_in);
     $('#edit-device-type').value = device.type_appareil || 'TELEPHONE';
+    $('#edit-device-imei').value = device.imei || '';
+    updateImeiFields(device.type_appareil || 'TELEPHONE', '#edit-imei-field', '#edit-device-imei');
     $('#edit-device-brand').value = device.marque || '';
     $('#edit-device-model').value = device.modele || '';
     $('#edit-device-fault').value = device.panne || '';
@@ -2774,6 +2860,7 @@ $('#device-edit-form').addEventListener('submit', async (event) => {
     email: $('#edit-client-email').value.trim(),
     whatsapp_opt_in: $('#edit-whatsapp-opt-in').checked,
     type_appareil: $('#edit-device-type').value,
+    imei: $('#edit-device-imei').value.trim() || null,
     marque: $('#edit-device-brand').value.trim(),
     modele: $('#edit-device-model').value.trim(),
     panne: $('#edit-device-fault').value.trim(),
@@ -2989,7 +3076,14 @@ $('#brands').addEventListener('click', (event) => {
 });
 $('#marque').addEventListener('input', () => updateChipSelection($('#brands'), $('#marque').value));
 $('#type-appareil').addEventListener('change', renderBrandOptions);
+$('#type-appareil').addEventListener('change', () => {
+  updateImeiFields($('#type-appareil').value, '#intake-imei-field', '#imei');
+});
+$('#edit-device-type').addEventListener('change', () => {
+  updateImeiFields($('#edit-device-type').value, '#edit-imei-field', '#edit-device-imei');
+});
 renderBrandOptions();
+updateImeiFields($('#type-appareil').value, '#intake-imei-field', '#imei');
 
 let searchTimer;
 let clientLookupSequence = 0;
@@ -3126,6 +3220,7 @@ function resetIntakeForm() {
   $('#client-match').classList.add('hidden');
   $('#autre-panne').classList.add('hidden');
   $('#autre-panne').value = '';
+  updateImeiFields($('#type-appareil').value, '#intake-imei-field', '#imei');
   $('#form-message').textContent = '';
   $('#intake-photo-message').textContent = '';
   $('#intake-photo-message').className = 'mt-2 text-xs text-slate-500';
@@ -3160,6 +3255,7 @@ intakeForm.addEventListener('submit', async (event) => {
     email: $('#client-email').value.trim(),
     whatsapp_opt_in: $('#whatsapp-opt-in').checked,
     type_appareil: $('#type-appareil').value,
+    imei: $('#imei').value.trim() || null,
     marque: $('#marque').value,
     modele: $('#modele').value.trim(),
     panne,
@@ -3528,6 +3624,87 @@ $('#save-approval').addEventListener('click', async () => {
     button.textContent = 'Signer et restituer';
   }
 });
+
+let deferredInstallPrompt = null;
+let installBannerDismissed = false;
+const installBanner = $('#pwa-install-banner');
+const installHelp = $('#pwa-install-help');
+const installAction = $('#pwa-install-action');
+
+function isAppInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+    navigator.standalone === true ||
+    document.referrer.startsWith('android-app://');
+}
+
+function installInstructions() {
+  const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isAppleMobile) return 'Dans Safari, touchez Partager, puis « Sur l’écran d’accueil ».';
+  if (/Android/i.test(navigator.userAgent)) {
+    return 'Dans le menu ⋮ du navigateur, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».';
+  }
+  return 'Ouvrez le menu de votre navigateur et choisissez « Installer E-Links » ou « Installer l’application ».';
+}
+
+function showInstallBanner() {
+  if (installBannerDismissed || isAppInstalled()) return;
+  if ($('#e-links-intro').dataset.dismissed !== 'true') {
+    window.setTimeout(showInstallBanner, 250);
+    return;
+  }
+  installHelp.textContent = deferredInstallPrompt
+    ? 'Ajoutez l’application à votre écran d’accueil pour y accéder rapidement.'
+    : installInstructions();
+  installAction.textContent = deferredInstallPrompt ? 'Installer' : 'Comment faire';
+  installBanner.hidden = false;
+  installBanner.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => {
+    installBanner.classList.remove('translate-y-8', 'opacity-0');
+  });
+}
+
+function hideInstallBanner(dismissed = false) {
+  if (dismissed) installBannerDismissed = true;
+  installBanner.setAttribute('aria-hidden', 'true');
+  installBanner.classList.add('translate-y-8', 'opacity-0');
+  window.setTimeout(() => {
+    installBanner.hidden = true;
+  }, 320);
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  showInstallBanner();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  hideInstallBanner();
+});
+
+$('#pwa-install-dismiss').addEventListener('click', () => hideInstallBanner(true));
+installAction.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) {
+    installHelp.textContent = installInstructions();
+    return;
+  }
+  const prompt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice.outcome === 'accepted') hideInstallBanner();
+    else showInstallBanner();
+  } catch (error) {
+    console.error('Échec de l’invitation à installer E-Links.', error);
+    installHelp.textContent = installInstructions();
+    installAction.textContent = 'Comment faire';
+  }
+});
+
+if (!isAppInstalled()) window.setTimeout(showInstallBanner, 900);
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js').catch(console.error));

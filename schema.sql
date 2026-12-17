@@ -20,6 +20,12 @@ CREATE INDEX techniciens_account_idx ON techniciens (account_id);
 CREATE TABLE parametres_atelier (
     account_id UUID PRIMARY KEY REFERENCES techniciens(id) ON DELETE CASCADE,
     statistiques_depuis DATE,
+    whatsapp_numero_atelier TEXT
+        CONSTRAINT parametres_atelier_whatsapp_check
+        CHECK (whatsapp_numero_atelier IS NULL OR whatsapp_numero_atelier ~ '^[1-9][0-9]{7,14}$'),
+    whatsapp_application TEXT NOT NULL DEFAULT 'WHATSAPP'
+        CONSTRAINT parametres_atelier_whatsapp_application_check
+        CHECK (whatsapp_application IN ('WHATSAPP', 'WHATSAPP_BUSINESS')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -95,6 +101,10 @@ CREATE TABLE appareils_reparation (
         CONSTRAINT appareils_type_appareil_check CHECK (type_appareil IN ('TELEPHONE', 'TABLETTE', 'ORDINATEUR', 'AUTRE')),
     marque TEXT NOT NULL,
     modele TEXT NOT NULL DEFAULT '',
+    imei TEXT,
+    CONSTRAINT appareils_imei_check CHECK (
+        imei IS NULL OR (type_appareil IN ('TELEPHONE', 'TABLETTE') AND imei ~ '^[0-9]{15}$')
+    ),
     panne TEXT NOT NULL,
     statut TEXT NOT NULL DEFAULT 'DEPOT'
         CHECK (statut IN ('DEPOT', 'EN_COURS', 'PRET', 'LIVRE')),

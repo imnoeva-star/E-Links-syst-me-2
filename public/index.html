@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f1f5f9">
   <meta name="description" content="Gestion rapide des réparations de l'atelier.">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/e-links-intro.css">
@@ -15,9 +16,28 @@
 <body class="min-h-screen bg-slate-100 text-slate-900">
   <e-links-intro id="e-links-intro"></e-links-intro>
 
+  <aside id="pwa-install-banner" hidden aria-hidden="true" aria-label="Installation de l’application"
+    class="fixed inset-x-4 bottom-4 z-[70] mx-auto flex max-w-lg translate-y-8 items-center gap-3 rounded-2xl bg-slate-950 p-4 text-white opacity-0 shadow-2xl transition-all duration-300">
+    <div class="min-w-0 flex-1">
+      <p class="font-bold">Installer E-Links</p>
+      <p id="pwa-install-help" class="mt-1 text-xs text-slate-300">Ajoutez l’application à votre écran d’accueil.</p>
+    </div>
+    <button id="pwa-install-action" type="button" class="shrink-0 rounded-lg bg-teal-500 px-3 py-2 text-sm font-bold text-white">
+      Installer
+    </button>
+    <button id="pwa-install-dismiss" type="button" aria-label="Fermer l’invitation d’installation"
+      class="shrink-0 rounded-lg px-2 py-2 text-lg text-slate-300">×</button>
+  </aside>
+
   <main id="login-screen" class="mx-auto flex min-h-screen max-w-sm items-center px-4 py-10">
     <form id="login-form" class="w-full rounded-2xl bg-white p-6 shadow-sm">
-      <p class="text-xs font-bold uppercase tracking-widest text-teal-700">Atelier Express</p>
+      <div class="mb-2 flex items-center gap-3">
+        <img src="/icon-192.png" alt="" class="h-12 w-12 rounded-2xl shadow-sm">
+        <div>
+          <p class="text-sm font-black text-slate-900">E-Links</p>
+          <p class="text-xs font-semibold text-teal-700">Atelier Express</p>
+        </div>
+      </div>
       <h1 class="mb-1 mt-2 text-2xl font-black">Connexion</h1>
       <p class="mb-6 text-sm text-slate-500">Connectez-vous avec votre compte technicien.</p>
       <label for="login-email" class="mb-1 block text-sm font-semibold">Adresse e-mail</label>
@@ -48,6 +68,7 @@
     </form>
 
     <form id="workshop-request-form" class="hidden w-full rounded-2xl bg-white p-6 shadow-sm">
+      <img src="/icon-192.png" alt="" class="mb-3 h-12 w-12 rounded-2xl shadow-sm">
       <p class="text-xs font-bold uppercase tracking-widest text-teal-700">Nouvel atelier</p>
       <h1 class="mb-1 mt-2 text-2xl font-black">Demande de création</h1>
       <p class="mb-5 text-sm text-slate-500">Votre demande sera envoyée à l’administrateur principal.</p>
@@ -73,6 +94,7 @@
     </form>
 
     <form id="workshop-confirm-form" class="hidden w-full rounded-2xl bg-white p-6 shadow-sm">
+      <img src="/icon-192.png" alt="" class="mb-3 h-12 w-12 rounded-2xl shadow-sm">
       <p class="text-xs font-bold uppercase tracking-widest text-teal-700">Confirmation</p>
       <h1 class="mb-1 mt-2 text-2xl font-black">Code d’approbation</h1>
       <p class="mb-5 text-sm text-slate-500">Saisissez le code fourni par l’administrateur dans les 3 minutes.</p>
@@ -93,6 +115,7 @@
     </form>
 
     <form id="password-recovery-form" class="hidden w-full rounded-2xl bg-white p-6 shadow-sm">
+      <img src="/icon-192.png" alt="" class="mb-3 h-12 w-12 rounded-2xl shadow-sm">
       <p class="text-xs font-bold uppercase tracking-widest text-teal-700">Atelier Express</p>
       <h1 class="mb-1 mt-2 text-2xl font-black">Mot de passe oublié</h1>
       <p class="mb-5 text-sm text-slate-500">Nous vous enverrons un lien valable une heure si l’adresse correspond à un compte actif.</p>
@@ -109,6 +132,7 @@
     </form>
 
     <form id="password-reset-form" class="hidden w-full rounded-2xl bg-white p-6 shadow-sm">
+      <img src="/icon-192.png" alt="" class="mb-3 h-12 w-12 rounded-2xl shadow-sm">
       <p class="text-xs font-bold uppercase tracking-widest text-teal-700">Atelier Express</p>
       <h1 class="mb-1 mt-2 text-2xl font-black">Choisir un nouveau mot de passe</h1>
       <p class="mb-5 text-sm text-slate-500">Le mot de passe doit contenir entre 6 et 12 caractères.</p>
@@ -132,7 +156,10 @@
   <main id="app-main" class="mx-auto w-full max-w-none px-4 pb-10 pt-5 sm:px-6">
     <header class="mb-5 flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-br from-slate-950 via-blue-950 to-violet-950 px-4 py-4 text-white shadow-lg">
       <div class="min-w-0">
-        <p class="text-xs font-bold uppercase tracking-[.2em] text-blue-200">E-Links <span class="font-medium tracking-normal text-blue-100/70">· Atelier Express</span></p>
+        <div class="flex items-center gap-2">
+          <img src="/icon-192.png" alt="" class="h-8 w-8 rounded-lg">
+          <p class="text-xs font-bold uppercase tracking-[.2em] text-blue-200">E-Links <span class="font-medium tracking-normal text-blue-100/70">· Atelier Express</span></p>
+        </div>
         <h1 id="page-title" tabindex="-1" class="mt-1 text-lg font-black tracking-tight">Tableau de bord</h1>
       </div>
       <button id="menu-toggle" type="button" aria-label="Ouvrir le menu" aria-expanded="false"
@@ -149,7 +176,7 @@
       class="invisible fixed inset-y-0 left-0 z-50 flex w-[min(84vw,20rem)] -translate-x-full flex-col bg-white p-5 shadow-2xl transition-transform duration-300">
       <div class="mb-6 flex items-center justify-between border-b border-slate-100 pb-5">
         <div class="flex items-center gap-3">
-          <div class="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-lg font-black text-white">AE</div>
+          <img src="/icon-192.png" alt="" class="h-12 w-12 rounded-2xl shadow-sm">
           <div>
             <p class="font-black">Atelier Express</p>
             <p class="text-xs text-slate-500">Kinshasa · <span id="menu-technician-name">Technicien</span></p>
@@ -397,6 +424,10 @@
               <option value="AUTRE">Autre appareil</option>
             </select>
           </div>
+          <label id="intake-imei-field" for="imei" class="block text-sm font-semibold">IMEI <span class="font-normal text-slate-400">(facultatif, 15 chiffres)</span>
+            <input id="imei" name="imei" type="text" inputmode="numeric" autocomplete="off" maxlength="15" pattern="[0-9]{15}"
+              class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-teal-600">
+          </label>
           <div>
             <label for="marque" class="mb-2 block text-sm font-semibold">Marque</label>
             <div id="brands" class="mb-2 flex flex-wrap gap-2" aria-label="Marques populaires"></div>
@@ -524,6 +555,25 @@
         <p id="settings-message" role="status" aria-live="polite" class="text-sm"></p>
       </form>
 
+      <form id="whatsapp-settings-form" class="mb-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm">
+        <div>
+          <h3 class="font-bold">WhatsApp de l’atelier</h3>
+          <p class="mt-1 text-sm text-slate-600">Choisissez l’application où le numéro d’envoi est connecté. Sur Android, le bouton ouvre directement WhatsApp normal ou Business, ou sa page d’installation. Sur iPhone, le navigateur ne peut pas cibler un compte précis.</p>
+        </div>
+        <label for="workshop-whatsapp-number" class="block text-sm font-semibold">Numéro WhatsApp de l’atelier
+          <input id="workshop-whatsapp-number" type="tel" inputmode="tel" autocomplete="tel" maxlength="20"
+            placeholder="+243…" class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3">
+        </label>
+        <label for="workshop-whatsapp-app" class="block text-sm font-semibold">Application qui utilise ce numéro
+          <select id="workshop-whatsapp-app" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
+            <option value="WHATSAPP">WhatsApp normal</option>
+            <option value="WHATSAPP_BUSINESS">WhatsApp Business</option>
+          </select>
+        </label>
+        <button type="submit" class="w-full rounded-xl bg-green-700 px-4 py-3 font-bold text-white">Enregistrer le numéro WhatsApp</button>
+        <p id="whatsapp-settings-message" role="status" aria-live="polite" class="text-sm"></p>
+      </form>
+
       <section class="mb-4 rounded-2xl bg-white p-4 shadow-sm">
         <h3 class="font-black">Demandes de création d’ateliers</h3>
         <p class="mt-1 text-sm text-slate-600">Approuvez une demande pour obtenir un code valable 3 minutes. Donnez-le au demandeur. Si le code est perdu ou expiré, émettez-en un nouveau : il remplacera l’ancien.</p>
@@ -629,6 +679,10 @@
                 <option value="AUTRE">Autre appareil</option>
               </select>
             </label>
+            <label id="edit-imei-field" for="edit-device-imei" class="block text-sm font-semibold">IMEI <span class="font-normal text-slate-400">(facultatif, 15 chiffres)</span>
+              <input id="edit-device-imei" type="text" inputmode="numeric" autocomplete="off" maxlength="15" pattern="[0-9]{15}"
+                class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
+            </label>
             <label class="block text-sm font-semibold">Marque
               <input id="edit-device-brand" type="text" maxlength="60" required class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
             </label>
@@ -663,6 +717,7 @@
           <button id="device-edit-toggle" type="button" class="mb-4 hidden rounded-lg bg-teal-50 px-3 py-2 text-sm font-bold text-teal-800">Corriger ce dossier</button>
           <dl class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
             <div><dt class="text-slate-500">Type</dt><dd id="device-type" class="mt-1 font-semibold"></dd></div>
+            <div id="device-imei-row" class="hidden"><dt class="text-slate-500">IMEI</dt><dd id="device-imei" class="mt-1 font-semibold"></dd></div>
             <div><dt class="text-slate-500">Panne signalée</dt><dd id="device-fault" class="mt-1 font-semibold"></dd></div>
             <div><dt class="text-slate-500">Statut</dt><dd id="device-status" class="mt-1 font-semibold"></dd></div>
             <div id="device-priority-row"><dt class="text-slate-500">Priorité</dt><dd id="device-priority" class="mt-1 font-semibold"></dd></div>
@@ -813,6 +868,7 @@
     </form>
     <h2 id="ready-notification-title" class="text-lg font-black">Appareil prêt</h2>
     <p id="ready-notification-device" class="my-3 text-sm text-slate-600"></p>
+    <p id="ready-notification-sender" class="mb-3 hidden text-xs text-slate-500"></p>
     <a id="ready-whatsapp-link" target="_blank" rel="noopener noreferrer"
       class="block rounded-xl bg-green-700 px-4 py-3 text-center font-bold text-white">
       Ouvrir WhatsApp pour envoyer

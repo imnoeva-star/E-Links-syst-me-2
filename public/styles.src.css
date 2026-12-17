@@ -84,6 +84,7 @@ button:focus-visible {
   background: rgba(255, 255, 255, .12);
   font-size: 1.25rem;
   font-weight: 900;
+  object-fit: cover;
 }
 
 .tracking-brand-name,

@@ -15,7 +15,10 @@
               <span class="e-links-intro-bubble e-links-intro-brand-bubble e-links-intro-blue"></span>
               <span class="e-links-intro-bubble e-links-intro-brand-bubble e-links-intro-violet"></span>
               <span class="e-links-intro-bubble e-links-intro-brand-bubble e-links-intro-sky"></span>
-              <span class="e-links-intro-wordmark">E-Links</span>
+              <div class="e-links-intro-brand-lockup">
+                <img class="e-links-intro-logo" src="/icon-192.png" alt="">
+                <span class="e-links-intro-wordmark">E-Links</span>
+              </div>
             </div>
           </div>
           <div class="e-links-intro-greeting-stage" hidden>

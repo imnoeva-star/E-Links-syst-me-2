@@ -1,4 +1,4 @@
-const CACHE_NAME = 'atelier-express-v51';
+const CACHE_NAME = 'atelier-express-v53';
 const APP_FILES = [
   '/',
   '/suivi',
@@ -12,6 +12,7 @@ const APP_FILES = [
   '/e-links-intro.css',
   '/styles.css',
   '/manifest.webmanifest',
+  '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',
 ];
