@@ -610,6 +610,11 @@ test('authenticated business reads and mutations are constrained to the technici
     assert.ok(archiveListQuery);
     assert.match(archiveListQuery.sql, /a\.statut = 'LIVRE' OR acte\.id IS NOT NULL/);
     assert.match(archiveListQuery.sql, /acte\.valide_at::text AS valide_at/);
+    const archiveCountQuery = queries.find((entry) =>
+      entry.sql.includes('SELECT COUNT(*) AS total') &&
+      entry.sql.includes("a.statut = 'LIVRE' OR acte.id IS NOT NULL"));
+    assert.ok(archiveCountQuery);
+    assert.match(archiveCountQuery.sql, /LEFT JOIN actes_approbation acte/);
     assert.ok(queries.some((entry) => entry.sql.includes("a.statut = 'EN_COURS'")));
     assert.ok(queries.some((entry) => entry.sql.includes("a.statut = 'PRET'")));
     assert.deepEqual(scopedQuery('FROM clients').values, ['%123%', tenantId]);

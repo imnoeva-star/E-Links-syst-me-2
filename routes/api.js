@@ -1294,6 +1294,7 @@ router.get('/appareils', async (req, res, next) => {
         `SELECT COUNT(*) AS total
          FROM appareils_reparation a
          JOIN clients c ON c.id = a.client_id
+         LEFT JOIN actes_approbation acte ON acte.appareil_id = a.id AND acte.account_id = a.account_id
          WHERE a.account_id = $1 AND ${where} AND ${searchFilter}`,
         [req.technicien.account_id, search, searchDigits],
       ),
