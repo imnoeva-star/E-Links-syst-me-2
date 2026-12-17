@@ -2041,7 +2041,7 @@ router.post('/appareils/:id/paiements', async (req, res, next) => {
       return res.status(200).json(payment);
     }
     const appareil = await client.query(
-      `SELECT id, statut FROM appareils_reparation
+      `SELECT id, statut, prix_convenu, prix_devise FROM appareils_reparation
        WHERE id = $1 AND account_id = $2 AND archived_at IS NULL FOR UPDATE`,
       [req.params.id, req.technicien.account_id],
     );
@@ -2069,6 +2069,31 @@ router.post('/appareils/:id/paiements', async (req, res, next) => {
       await client.query('ROLLBACK');
       transactionStarted = false;
       return res.status(409).json({ erreur: 'Un appareil livré ne peut plus recevoir de paiement.' });
+    }
+    const { prix_convenu: agreedPrice, prix_devise: agreedCurrency } = appareil.rows[0];
+    if (agreedPrice === null || agreedPrice === undefined) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ erreur: 'Définissez un prix convenu avant d’enregistrer un paiement.' });
+    }
+    if (devise !== agreedCurrency) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ erreur: 'La devise du paiement doit correspondre à celle du prix convenu.' });
+    }
+    const paidTotal = await client.query(
+      `SELECT COALESCE(SUM(montant), 0) AS total
+       FROM paiements
+       WHERE appareil_id = $1 AND account_id = $2 AND devise = $3`,
+      [req.params.id, req.technicien.account_id, agreedCurrency],
+    );
+    if (
+      Math.round(Number(paidTotal.rows[0].total) * 100) + Math.round(montant * 100) >
+      Math.round(Number(agreedPrice) * 100)
+    ) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ erreur: 'Le total des paiements dépasserait le prix convenu.' });
     }
     const result = await client.query(
       `INSERT INTO paiements (appareil_id, account_id, montant, devise, request_key)

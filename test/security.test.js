@@ -150,6 +150,8 @@ test('static app includes local production CSS and the technician login', async 
   assert.doesNotMatch(html, /personal-net-|Mon net estimé|Net gardé|Net avant pièces/);
   assert.match(html, /id="device-photo-before-viewer"[^>]*data-photo-viewer/);
   assert.match(html, /id="device-photo-after-viewer"[^>]*data-photo-viewer/);
+  assert.match(html, /id="device-photo-before-message"/);
+  assert.match(html, /id="device-photo-after-message"/);
   assert.match(html, /id="photo-lightbox"/);
   assert.doesNotMatch(html, /Pièces de cette réparation|device-expense|expense-form|expense-receipt/);
   assert.match(html, /id="device-approval-clause"/);
@@ -197,8 +199,13 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /Connexion Internet requise pour créer ou ouvrir un compte/);
   assert.match(scriptText, /function resetIntakeForm\(\)/);
   assert.match(scriptText, /const isReadOnly = device\.statut === 'LIVRE' \|\| Boolean\(device\.acte_valide\)/);
-  assert.match(scriptText, /device-photo-before-controls'\)\.classList\.toggle\('hidden', isReadOnly\)/);
-  assert.match(scriptText, /payment-form'\)\.classList\.toggle\('hidden', isReadOnly\)/);
+  assert.match(scriptText, /controls\.classList\.toggle\('hidden', activeDeviceReadOnly \|\| hasPhoto\)/);
+  assert.match(scriptText, /controls\.classList\.add\('hidden'\)/);
+  assert.match(scriptText, /device-photo-before-controls'\)\.classList\.toggle\([\s\S]*?isReadOnly \|\| Boolean\(device\.has_photo_avant\)/);
+  assert.match(scriptText, /payment-form'\)\.classList\.toggle\('hidden', isReadOnly \|\| \(!hasPayment && !hasBalance\)\)/);
+  assert.match(scriptText, /function paymentValidationError\(device, amount, currency\)/);
+  assert.match(scriptText, /paymentValidationError\(\s*activeDeviceData,\s*paymentBody\.montant,\s*paymentBody\.devise,\s*\)/);
+  assert.match(scriptText, /paymentValidationError\(device, body\.montant, body\.devise\)/);
   assert.doesNotMatch(scriptText, /device-archive-button|device-repair-history/);
   assert.match(scriptText, /device-payments-section'\)\.classList\.remove\('hidden'\)/);
   assert.match(scriptText, /device-qr-section'\)\.classList\.toggle\('hidden', isReadOnly\)/);
@@ -417,8 +424,20 @@ test('authenticated business reads and mutations are constrained to the technici
   db.pool.connect = async () => ({
     query: async (sql, values = []) => {
       transactionQueries.push({ sql, values });
-      if (sql.startsWith('SELECT id, statut FROM appareils_reparation') && values[0] === eurDeviceId) {
-        return { rows: [{ id: eurDeviceId, statut: 'EN_COURS' }], rowCount: 1 };
+      if (sql.startsWith('SELECT id, statut, prix_convenu, prix_devise FROM appareils_reparation') &&
+          values[0] === eurDeviceId) {
+        return {
+          rows: [{
+            id: eurDeviceId,
+            statut: 'EN_COURS',
+            prix_convenu: '25',
+            prix_devise: 'EUR',
+          }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('COALESCE(SUM(montant), 0) AS total')) {
+        return { rows: [{ total: '17.5' }], rowCount: 1 };
       }
       if (sql.startsWith('INSERT INTO paiements') && values[3] === 'EUR') {
         return {
@@ -499,18 +518,53 @@ test('authenticated business reads and mutations are constrained to the technici
     });
     assert.equal(payment.status, 404);
 
+    const wrongCurrencyPayment = await request(`/api/appareils/${eurDeviceId}/paiements`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': '00000000-0000-4000-8000-000000000027',
+      },
+      body: JSON.stringify({ montant: 1, devise: 'USD' }),
+    });
+    assert.equal(wrongCurrencyPayment.status, 409);
+    assert.match((await wrongCurrencyPayment.json()).erreur, /devise du paiement doit correspondre/i);
+
+    const excessivePayment = await request(`/api/appareils/${eurDeviceId}/paiements`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': '00000000-0000-4000-8000-000000000028',
+      },
+      body: JSON.stringify({ montant: 7.51, devise: 'EUR' }),
+    });
+    assert.equal(excessivePayment.status, 409);
+    assert.match((await excessivePayment.json()).erreur, /dépasserait le prix convenu/i);
+
     const eurPayment = await request(`/api/appareils/${eurDeviceId}/paiements`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Idempotency-Key': '00000000-0000-4000-8000-000000000026',
       },
-      body: JSON.stringify({ montant: 12.5, devise: 'EUR' }),
+      body: JSON.stringify({ montant: 7.5, devise: 'EUR' }),
     });
     assert.equal(eurPayment.status, 201);
     assert.equal((await eurPayment.json()).devise, 'EUR');
     assert.ok(transactionQueries.some((entry) =>
-      entry.sql.startsWith('INSERT INTO paiements') && entry.values[3] === 'EUR'));
+      entry.sql.startsWith('INSERT INTO paiements') &&
+      entry.values[2] === 7.5 &&
+      entry.values[3] === 'EUR'));
+    assert.equal(
+      transactionQueries.filter((entry) => entry.sql.startsWith('INSERT INTO paiements')).length,
+      1,
+    );
+    assert.ok(transactionQueries.some((entry) =>
+      entry.sql.includes('COALESCE(SUM(montant), 0) AS total') &&
+      entry.values[1] === AUTHENTICATED_TECHNICIAN.account_id &&
+      entry.values[2] === 'EUR'));
+    const lockedPaymentDevice = transactionQueries.find((entry) =>
+      entry.sql.startsWith('SELECT id, statut, prix_convenu, prix_devise FROM appareils_reparation'));
+    assert.match(lockedPaymentDevice.sql, /FOR UPDATE/);
 
     const approval = await request(`/api/appareils/${deviceId}/approbation`, {
       method: 'POST',

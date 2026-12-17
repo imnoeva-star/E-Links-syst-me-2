@@ -12,6 +12,20 @@ const remainingBalance = (device) => {
   const totalPaid = Number(device[`paiements_${currency}`] || 0);
   return Math.max(Number(device.prix_convenu) - totalPaid, 0);
 };
+function paymentValidationError(device, amount, currency) {
+  if (!device || device.prix_convenu === null || device.prix_convenu === undefined) {
+    return 'Définissez un prix convenu avant d’enregistrer un paiement.';
+  }
+  if (currency !== device.prix_devise) {
+    return 'La devise du paiement doit correspondre à celle du prix convenu.';
+  }
+  const agreedCents = Math.round(Number(device.prix_convenu) * 100);
+  const paidCents = Math.round(Number(device[`paiements_${currency.toLowerCase()}`] || 0) * 100);
+  if (paidCents + Math.round(amount * 100) > agreedCents) {
+    return 'Le total des paiements dépasserait le prix convenu.';
+  }
+  return '';
+}
 const statusNames = { DEPOT: 'Dépôt', EN_COURS: 'En cours', PRET: 'Prêt', LIVRE: 'Livré' };
 const statusOrder = ['DEPOT', 'EN_COURS', 'PRET', 'LIVRE'];
 const deviceTypeNames = {
@@ -257,6 +271,7 @@ async function saveDevicePhoto(type, form) {
   const input = form.querySelector('input[type="file"]');
   const button = form.querySelector('button[type="submit"]');
   const fieldName = devicePhotoFieldNames[type];
+  const controls = $(`#device-photo-${fieldName}-controls`);
   const message = $(`#device-photo-${fieldName}-message`);
   const file = input.files[0];
   if (!activeDeviceId || !file) {
@@ -297,6 +312,7 @@ async function saveDevicePhoto(type, form) {
     $(`#device-photo-${fieldName}-preview`).src = imageData;
     $(`#device-photo-${fieldName}-viewer`).classList.remove('hidden');
     $(`#device-photo-${fieldName}-empty`).classList.add('hidden');
+    controls.classList.add('hidden');
     message.textContent = 'Enregistrée.';
     message.className = 'text-xs font-semibold text-teal-800';
     const visibleSection = window.location.hash === '#archive' ? 'archive' : 'waiting';
@@ -823,6 +839,8 @@ async function offlineRequest(url, options = {}) {
         !['USD', 'CDF', 'EUR'].includes(body.devise) || device.statut === 'LIVRE') {
       throw new Error('Vérifiez le montant et la devise du paiement.');
     }
+    const validationError = paymentValidationError(device, body.montant, body.devise);
+    if (validationError) throw new Error(validationError);
     const payment = {
       id: requestKey,
       appareil_id: deviceId,
@@ -2679,15 +2697,19 @@ async function loadDevicePhoto(device, type, openSequence = deviceOpenSequence) 
   const empty = $(`#device-photo-${fieldName}-empty`);
   const message = $(`#device-photo-${fieldName}-message`);
   const hasPhoto = Boolean(device[`has_photo_${type}`]);
+  const controls = $(`#device-photo-${fieldName}-controls`);
   viewer.classList.toggle('hidden', !hasPhoto);
   empty.classList.toggle('hidden', hasPhoto);
+  controls.classList.toggle('hidden', activeDeviceReadOnly || hasPhoto);
   image.removeAttribute('src');
   if (!hasPhoto) {
     message.textContent = '';
     return;
   }
-  message.textContent = 'Chargement de la photo…';
+  message.textContent = 'Photo enregistrée.';
+  message.className = 'text-xs font-semibold text-teal-800';
   try {
+    message.textContent = 'Chargement de la photo…';
     const cachedPhoto = device[`photo_${type}_data`];
     const photo = (state.isOffline || !navigator.onLine) && cachedPhoto
       ? { data_url: cachedPhoto }
@@ -2709,16 +2731,20 @@ function renderDevicePaymentSummary(device, isReadOnly) {
   const paidCdf = Number(device.paiements_cdf || 0);
   const paidEur = Number(device.paiements_eur || 0);
   const hasPayment = paidUsd > 0 || paidCdf > 0 || paidEur > 0;
+  const hasBalance = device.prix_convenu !== null &&
+    device.prix_convenu !== undefined &&
+    Number(device.solde ?? remainingBalance(device)) > 0;
   $('#device-paid-usd').textContent = formatMoney(paidUsd, 'USD');
   $('#device-paid-cdf').textContent = formatMoney(paidCdf, 'CDF');
   $('#device-paid-eur').textContent = formatMoney(paidEur, 'EUR');
   $('#device-balance').textContent = device.solde === null
     ? 'Non défini'
     : formatMoney(device.solde, device.prix_devise);
-  $('#payment-entry').classList.toggle('hidden', hasPayment);
+  $('#payment-entry').classList.toggle('hidden', hasPayment || !hasBalance);
   $('#payment-receipt').classList.toggle('hidden', !hasPayment);
-  $('#payment-add-another').classList.toggle('hidden', isReadOnly);
-  $('#payment-form').classList.toggle('hidden', isReadOnly);
+  $('#payment-add-another').classList.toggle('hidden', isReadOnly || !hasBalance);
+  $('#payment-form').classList.toggle('hidden', isReadOnly || (!hasPayment && !hasBalance));
+  $('#payment-amount').max = hasBalance ? String(device.solde ?? remainingBalance(device)) : '';
   $('#payment-title').textContent = hasPayment ? 'Paiement' : 'Enregistrer un paiement';
   const lastPayment = state.lastPaymentReceipt?.deviceId === device.id
     ? state.lastPaymentReceipt
@@ -2775,9 +2801,18 @@ async function openDevice(id, trigger = null) {
     $('#device-save-close').classList.toggle('hidden', isReadOnly);
     ['#device-priority-row', '#device-created-row', '#device-updated-row']
       .forEach((selector) => $(selector).classList.toggle('hidden', isReadOnly));
-    $('#device-photo-before-controls').classList.toggle('hidden', isReadOnly);
-    $('#device-photo-after-controls').classList.toggle('hidden', isReadOnly);
-    $('#device-photo-guidance').classList.toggle('hidden', isReadOnly);
+    $('#device-photo-before-controls').classList.toggle(
+      'hidden',
+      isReadOnly || Boolean(device.has_photo_avant),
+    );
+    $('#device-photo-after-controls').classList.toggle(
+      'hidden',
+      isReadOnly || Boolean(device.has_photo_apres),
+    );
+    $('#device-photo-guidance').classList.toggle(
+      'hidden',
+      isReadOnly || (device.has_photo_avant && device.has_photo_apres),
+    );
     $('#device-price-row').classList.remove('hidden');
     $('#device-payments-section').classList.remove('hidden');
     $('#device-balance-row').classList.toggle('hidden', isReadOnly);
@@ -2827,7 +2862,7 @@ async function openDevice(id, trigger = null) {
     else signature.removeAttribute('src');
     $('#payment-message').textContent = '';
     $('#payment-amount').value = '';
-    $('#payment-currency').value = 'USD';
+    $('#payment-currency').value = device.prix_devise || 'USD';
     updatePaymentPlaceholder();
     $('#device-loading').classList.add('hidden');
     deviceContent.classList.remove('hidden');
@@ -3312,6 +3347,16 @@ $('#payment-form').addEventListener('submit', async (event) => {
     montant: Number($('#payment-amount').value),
     devise: $('#payment-currency').value,
   };
+  const validationError = paymentValidationError(
+    activeDeviceData,
+    paymentBody.montant,
+    paymentBody.devise,
+  );
+  if (validationError) {
+    message.textContent = validationError;
+    message.className = 'text-sm text-red-700';
+    return;
+  }
   const serializedBody = JSON.stringify(paymentBody);
   if (
     !state.pendingPayment ||
