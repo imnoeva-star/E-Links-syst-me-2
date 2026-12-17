@@ -12,7 +12,7 @@
   <title>Suivi de réparation · E-Links</title>
 </head>
 <body class="tracking-page min-h-screen px-4 py-8 text-slate-900">
-  <main class="tracking-main mx-auto max-w-md">
+  <main class="tracking-main mx-auto">
     <header class="tracking-header">
       <a class="tracking-brand" href="/" aria-label="E-Links, accueil">
         <img class="tracking-brand-mark" src="/icon-192.png" alt="">
@@ -23,10 +23,10 @@
       </a>
       <p class="tracking-kicker">Espace client</p>
       <h1 class="tracking-title">Suivi de réparation</h1>
-      <p class="tracking-intro">Retrouvez ici les dernières nouvelles de votre appareil.</p>
+      <p class="tracking-intro">Consultez l’étape actuelle de la réparation. Votre suivi s’actualise automatiquement.</p>
     </header>
 
-    <section class="tracking-panel" aria-label="État de la réparation">
+    <section class="tracking-panel" aria-label="Avancement de la réparation">
       <div id="tracking-message" class="tracking-message" role="status" aria-live="polite">
         <span class="tracking-loader" aria-hidden="true"></span>
         Chargement du dossier…
@@ -46,41 +46,71 @@
           </div>
         </div>
 
-        <section id="notification-panel" class="tracking-notification hidden" aria-labelledby="notification-title" aria-live="polite">
+        <section id="tracking-status-card" class="tracking-status-card" data-status="DEPOT" aria-labelledby="tracking-status">
+          <div class="tracking-status-topline">
+            <span class="tracking-status-dot" aria-hidden="true"></span>
+            <p class="tracking-overline">ÉTAPE ACTUELLE</p>
+            <p id="tracking-stage-count" class="tracking-stage-count"></p>
+          </div>
+          <h3 id="tracking-status" class="tracking-status-title"></h3>
+          <p id="tracking-status-description" class="tracking-status-description"></p>
+          <div class="tracking-refresh-row">
+            <p id="tracking-updated" class="tracking-updated"></p>
+            <button id="tracking-refresh" type="button" class="tracking-refresh-button">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M16.5 10a6.5 6.5 0 0 1-11.2 4.5M3.5 10A6.5 6.5 0 0 1 14.7 5.5M3.5 14.5v-4h4M16.5 5.5v4h-4" />
+              </svg>
+              Actualiser
+            </button>
+          </div>
+        </section>
+
+        <ol id="tracking-progress" class="tracking-progress" aria-label="Étapes de réparation">
+          <li class="tracking-step" data-step="DEPOT">
+            <span class="tracking-step-marker" aria-hidden="true">1</span>
+            <span class="tracking-step-label">Déposé</span>
+          </li>
+          <li class="tracking-step" data-step="EN_COURS">
+            <span class="tracking-step-marker" aria-hidden="true">2</span>
+            <span class="tracking-step-label">Réparation</span>
+          </li>
+          <li class="tracking-step" data-step="PRET">
+            <span class="tracking-step-marker" aria-hidden="true">3</span>
+            <span class="tracking-step-label">Prêt</span>
+          </li>
+          <li class="tracking-step" data-step="LIVRE">
+            <span class="tracking-step-marker" aria-hidden="true">4</span>
+            <span class="tracking-step-label">Restitué</span>
+          </li>
+        </ol>
+
+        <section id="notification-panel" class="tracking-notification hidden" aria-labelledby="notification-title">
           <span class="tracking-notification-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
               <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path>
             </svg>
           </span>
           <div class="tracking-notification-content">
-            <h3 id="notification-title" class="tracking-section-title">Recevoir l’alerte de disponibilité</h3>
+            <h3 id="notification-title" class="tracking-section-title">Être averti quand c’est prêt</h3>
             <p id="notification-copy" class="tracking-notification-copy">
-              Activez la notification pour être prévenu dès que votre appareil sera prêt.
+              Activez l’alerte sur cet appareil. Vous pourrez la désactiver à tout moment.
             </p>
             <p id="notification-unavailable" class="tracking-notification-hint hidden"></p>
             <button id="enable-notifications" type="button" class="tracking-enable-button">
-              Activer la notification
+              Activer l’alerte
             </button>
             <button id="disable-notifications" type="button" class="tracking-disable-button hidden">
-              Désactiver l’alerte pour ce dossier
+              Désactiver l’alerte
             </button>
+            <p id="notification-feedback" class="tracking-notification-feedback hidden" role="status" aria-live="polite"></p>
           </div>
         </section>
-
-        <div id="tracking-status-card" class="tracking-status-card" data-status="DEPOT">
-          <div class="tracking-status-topline">
-            <span class="tracking-status-dot" aria-hidden="true"></span>
-            <p class="tracking-overline">Statut actuel</p>
-          </div>
-          <p id="tracking-status" class="tracking-status-title"></p>
-          <p id="tracking-status-description" class="tracking-status-description"></p>
-        </div>
       </div>
     </section>
 
     <footer class="tracking-footer">
       <span class="tracking-footer-check" aria-hidden="true">✓</span>
-      <p>Seuls la marque, le modèle et le statut sont visibles sur cette page.</p>
+      <p>Cette page affiche seulement votre appareil, son étape et la dernière actualisation.</p>
     </footer>
   </main>
   <script src="/suivi.js" defer></script>

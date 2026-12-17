@@ -68,7 +68,6 @@ const state = {
   pendingIntakePhoto: null,
   pendingPayment: null,
   lastPaymentReceipt: null,
-  readyNotificationMessage: '',
   approvalVersion: null,
   passwordResetToken: null,
   isOffline: false,
@@ -2024,10 +2023,7 @@ function showReadyNotification(device) {
 
   const deviceName = `${device.marque} ${device.modele}`.trim();
   const greeting = device.client_nom ? `Bonjour ${device.client_nom}, ` : 'Bonjour, ';
-  const trackingUrl = new URL('/suivi', window.location.origin);
-  trackingUrl.searchParams.set('appareil', device.id);
-  const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier. Suivi : ${trackingUrl.href}`;
-  state.readyNotificationMessage = message;
+  const message = `${greeting}votre appareil ${deviceName} est prêt à être récupéré à l’atelier.`;
   $('#ready-notification-device').textContent = `${deviceName} · ${device.client_nom || 'Client'}`;
   const senderNumber = state.workshopSettings.whatsapp_numero_atelier;
   const whatsappApplication = state.workshopSettings.whatsapp_application || 'WHATSAPP';
@@ -2036,7 +2032,6 @@ function showReadyNotification(device) {
   sender.textContent = senderNumber
     ? `Numéro d’envoi configuré : +${senderNumber} · ${whatsappApplication === 'WHATSAPP_BUSINESS' ? 'WhatsApp Business' : 'WhatsApp normal'}.`
     : '';
-  $('#ready-copy-message-status').textContent = '';
   const whatsappLink = $('#ready-whatsapp-link');
   const encodedMessage = encodeURIComponent(message);
   if (senderNumber && /Android/i.test(navigator.userAgent)) {
@@ -2056,33 +2051,6 @@ function showReadyNotification(device) {
   }
   $('#ready-notification-dialog').showModal();
 }
-
-$('#ready-copy-message').addEventListener('click', async () => {
-  const status = $('#ready-copy-message-status');
-  if (!state.readyNotificationMessage) {
-    status.textContent = 'Aucun message à copier.';
-    return;
-  }
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(state.readyNotificationMessage);
-    } else {
-      const field = document.createElement('textarea');
-      field.value = state.readyNotificationMessage;
-      field.setAttribute('readonly', '');
-      field.className = 'fixed -left-full';
-      document.body.append(field);
-      field.select();
-      const copied = document.execCommand('copy');
-      field.remove();
-      if (!copied) throw new Error('Clipboard API unavailable');
-    }
-    status.textContent = 'Message et lien de suivi copiés.';
-  } catch (error) {
-    status.textContent = 'Copie impossible dans ce navigateur. Ouvrez WhatsApp ou réessayez.';
-    console.error('Échec de copie du message de notification.', error);
-  }
-});
 
 $('#ready-notification-dialog').addEventListener('click', (event) => {
   if (event.target === event.currentTarget) event.currentTarget.close();

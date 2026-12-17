@@ -162,7 +162,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(html, /id="payment-add-another"/);
   assert.doesNotMatch(html, /Historique de la réparation|Pièces et frais|imprimer/i);
   assert.match(html, /id="device-qr-section"/);
-  assert.match(html, /id="ready-copy-message"/);
+  assert.doesNotMatch(html, /ready-copy-message/);
   assert.match(html, /id="use-known-client-name"/);
   assert.doesNotMatch(html, /id="device-summary"|Reste sur le prix convenu/);
   assert.ok(html.indexOf('id="device-approval"') > html.indexOf('id="payment-form"'));
@@ -212,7 +212,8 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /device-save-close'\)\.classList\.toggle\('hidden', isReadOnly\)/);
   assert.match(scriptText, /'#device-priority-row', '#device-created-row', '#device-updated-row'/);
   assert.match(scriptText, /addDevicePhotoThumbnails/);
-  assert.match(scriptText, /state\.readyNotificationMessage = message/);
+  assert.match(scriptText, /const message = `\$\{greeting\}votre appareil \$\{deviceName\} est prêt à être récupéré à l’atelier\.`/);
+  assert.doesNotMatch(scriptText, /trackingUrl\.href|readyNotificationMessage/);
   assert.match(scriptText, /Numéro déjà enregistré sous :/);
   assert.match(scriptText, /const remainingBalance = \(device\)/);
   assert.match(scriptText, /select\.disabled = true/);
@@ -288,7 +289,7 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(pageHtml, /rel="icon" type="image\/svg\+xml" href="\/icon\.svg"/);
   const serviceWorker = await fetch(`${baseUrl}/service-worker.js`);
   const serviceWorkerText = await serviceWorker.text();
-  assert.match(serviceWorkerText, /atelier-express-v53/);
+  assert.match(serviceWorkerText, /atelier-express-v54/);
   assert.match(serviceWorkerText, /backup-report\.js/);
   assert.match(serviceWorkerText, /backup-report\.css/);
   assert.match(html, /src="\/backup-report\.js" defer/);
@@ -320,14 +321,18 @@ test('static app includes local production CSS and the technician login', async 
   assert.equal(trackingPage.status, 200);
   const trackingHtml = await trackingPage.text();
   assert.match(trackingHtml, /Suivi de réparation/);
-  assert.doesNotMatch(trackingHtml, /tracking-progress|data-step=/);
+  assert.match(trackingHtml, /id="tracking-progress"/);
+  assert.match(trackingHtml, /id="tracking-refresh"/);
   assert.match(trackingHtml, /id="notification-panel"/);
-  assert.ok(trackingHtml.indexOf('id="notification-panel"') < trackingHtml.indexOf('id="tracking-status-card"'));
+  assert.ok(trackingHtml.indexOf('id="tracking-status-card"') < trackingHtml.indexOf('id="tracking-progress"'));
+  assert.ok(trackingHtml.indexOf('id="tracking-progress"') < trackingHtml.indexOf('id="notification-panel"'));
   const trackingScript = await fetch(`${baseUrl}/suivi.js`);
   assert.equal(trackingScript.status, 200);
   const trackingScriptText = await trackingScript.text();
   assert.match(trackingScriptText, /currentStatus === 'PRET' \|\| currentStatus === 'LIVRE'/);
-  assert.doesNotMatch(trackingScriptText, /tracking-step|showMessage\('Le suivi est à jour\.'/);
+  assert.match(trackingScriptText, /trackingSteps\.forEach/);
+  assert.match(trackingScriptText, /TRACKING_REFRESH_INTERVAL = 30000/);
+  assert.doesNotMatch(trackingScriptText, /showMessage\('Le suivi est à jour\.'/);
   assert.match(trackingScriptText, /PushManager/);
 });
 
