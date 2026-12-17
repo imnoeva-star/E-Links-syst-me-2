@@ -2995,8 +2995,10 @@ $('#device-save-close').addEventListener('click', async (event) => {
   button.disabled = true;
   button.textContent = 'Enregistrement…';
   try {
-    if (!closeDevice({ returnToWaiting: true })) return;
-    await showWaitingRoomOnDeposits();
+    if (!closeDevice()) return;
+    await loadPageData(window.location.hash.slice(1) || 'dashboard');
+  } catch (error) {
+    showConnectionError(error);
   } finally {
     button.disabled = false;
     button.textContent = 'Enregistrer le dossier';

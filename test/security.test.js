@@ -229,6 +229,13 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /await Promise\.all\(\[loadDevices\('archive'\), loadDashboard\(\)\]\)/);
   assert.match(scriptText, /button\.classList\.toggle\('bg-blue-700', active\)/);
   assert.match(scriptText, /async function showWaitingRoomOnDeposits\(\)/);
+  const saveDeviceCloseHandler = scriptText.slice(
+    scriptText.indexOf("$('#device-save-close').addEventListener"),
+    scriptText.indexOf("document.addEventListener('keydown'", scriptText.indexOf("$('#device-save-close').addEventListener")),
+  );
+  assert.match(saveDeviceCloseHandler, /if \(!closeDevice\(\)\) return/);
+  assert.match(saveDeviceCloseHandler, /loadPageData\(window\.location\.hash\.slice\(1\) \|\| 'dashboard'\)/);
+  assert.doesNotMatch(saveDeviceCloseHandler, /showWaitingRoomOnDeposits/);
   assert.match(scriptText, /Dernier versement/);
   assert.match(scriptText, /\/api\/reports\/personal/);
   assert.match(scriptText, /Émettre un nouveau code/);
