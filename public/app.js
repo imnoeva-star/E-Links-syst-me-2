@@ -675,8 +675,8 @@ async function offlineRequest(url, options = {}) {
       const matching = (await OfflineStore.all('appareils'))
         .filter((device) => {
           if (device.archived_at) return false;
-          if (section === 'archive' && device.statut !== 'LIVRE') return false;
-          if (section === 'waiting' && device.statut === 'LIVRE') return false;
+          if (section === 'archive' && device.statut !== 'LIVRE' && !device.acte_valide) return false;
+          if (section === 'waiting' && (device.statut === 'LIVRE' || device.acte_valide)) return false;
           if (status === 'URGENT' && !device.urgent) return false;
           if (['DEPOT', 'EN_COURS', 'PRET'].includes(status) && device.statut !== status) return false;
           return !search || deviceSearchText(device).includes(search) ||
@@ -684,7 +684,13 @@ async function offlineRequest(url, options = {}) {
         })
         .sort((left, right) => {
           if (section === 'waiting' && left.urgent !== right.urgent) return left.urgent ? -1 : 1;
-          return String(right.created_at).localeCompare(String(left.created_at));
+          const leftDate = section === 'archive'
+            ? left.valide_at || left.updated_at || left.created_at
+            : left.created_at;
+          const rightDate = section === 'archive'
+            ? right.valide_at || right.updated_at || right.created_at
+            : right.created_at;
+          return (Date.parse(rightDate) || 0) - (Date.parse(leftDate) || 0);
         });
       const pages = Math.max(1, Math.ceil(matching.length / 50));
       const page = Math.min(requestedPage, pages);
@@ -2174,7 +2180,7 @@ function renderDeviceList(listId, devices, archived, search, removed = false) {
       badge.dataset.deviceStatus = '';
       badge.textContent = removed
         ? `Archivé le ${formatDate(device.archived_at)}`
-        : statusNames[device.statut];
+        : device.acte_valide ? 'Livré' : statusNames[device.statut];
       actions.append(badge);
     } else {
       actions.append(makeStatusSelect(device));

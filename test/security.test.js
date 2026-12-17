@@ -206,6 +206,8 @@ test('static app includes local production CSS and the technician login', async 
   assert.match(scriptText, /controls\.classList\.toggle\('hidden', activeDeviceReadOnly \|\| hasPhoto\)/);
   assert.match(scriptText, /controls\.classList\.add\('hidden'\)/);
   assert.match(scriptText, /device-photo-before-controls'\)\.classList\.toggle\([\s\S]*?isReadOnly \|\| Boolean\(device\.has_photo_avant\)/);
+  assert.match(scriptText, /section === 'archive' && device\.statut !== 'LIVRE' && !device\.acte_valide/);
+  assert.match(scriptText, /section === 'waiting' && \(device\.statut === 'LIVRE' \|\| device\.acte_valide\)/);
   assert.match(scriptText, /payment-form'\)\.classList\.toggle\('hidden', isReadOnly \|\| \(!hasPayment && !hasBalance\)\)/);
   assert.match(scriptText, /function paymentValidationError\(device, amount, currency\)/);
   assert.match(scriptText, /paymentValidationError\(\s*activeDeviceData,\s*paymentBody\.montant,\s*paymentBody\.devise,\s*\)/);
@@ -492,6 +494,7 @@ test('authenticated business reads and mutations are constrained to the technici
     assert.equal((await request('/api/appareils?status=EN_COURS')).status, 200);
     assert.equal((await request('/api/appareils?status=PRET')).status, 200);
     assert.equal((await request('/api/appareils?status=ALL')).status, 200);
+    assert.equal((await request('/api/appareils?section=archive')).status, 200);
     assert.equal((await request('/api/appareils?section=removed')).status, 200);
     assert.equal((await request(`/api/appareils/${deviceId}`)).status, 404);
     const eurDevice = await request(`/api/appareils/${eurDeviceId}`);
@@ -600,6 +603,13 @@ test('authenticated business reads and mutations are constrained to the technici
       entry.sql.includes("a.statut = 'DEPOT'") && entry.values.length === 4);
     assert.ok(defaultWaitingQuery);
     assert.match(defaultWaitingQuery.sql, /a\.archived_at IS NULL AND a\.statut <> 'LIVRE'/);
+    assert.match(defaultWaitingQuery.sql, /acte\.id IS NULL/);
+    const archiveListQuery = queries.find((entry) =>
+      entry.values.length === 4 &&
+      entry.sql.includes('ORDER BY COALESCE(acte.valide_at, a.updated_at, a.created_at) DESC'));
+    assert.ok(archiveListQuery);
+    assert.match(archiveListQuery.sql, /a\.statut = 'LIVRE' OR acte\.id IS NOT NULL/);
+    assert.match(archiveListQuery.sql, /acte\.valide_at::text AS valide_at/);
     assert.ok(queries.some((entry) => entry.sql.includes("a.statut = 'EN_COURS'")));
     assert.ok(queries.some((entry) => entry.sql.includes("a.statut = 'PRET'")));
     assert.deepEqual(scopedQuery('FROM clients').values, ['%123%', tenantId]);

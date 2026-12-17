@@ -1235,10 +1235,10 @@ router.get('/appareils', async (req, res, next) => {
   }
   const where =
     section === 'archive'
-      ? "a.archived_at IS NULL AND a.statut = 'LIVRE'"
+      ? "a.archived_at IS NULL AND (a.statut = 'LIVRE' OR acte.id IS NOT NULL)"
       : section === 'removed'
         ? 'a.archived_at IS NOT NULL'
-        : `a.archived_at IS NULL AND a.statut <> 'LIVRE'${statusFilters[status]}`;
+        : `a.archived_at IS NULL AND a.statut <> 'LIVRE' AND acte.id IS NULL${statusFilters[status]}`;
   const searchFilter =
     "($2 = '' OR position(lower($2) in lower(concat_ws(' ', c.nom, c.telephone, a.marque, a.modele, a.imei, a.panne))) > 0 OR ($3 <> '' AND position($3 in regexp_replace(c.telephone, '[^0-9]', '', 'g')) > 0))";
   try {
@@ -1246,6 +1246,7 @@ router.get('/appareils', async (req, res, next) => {
       `SELECT a.*, a.updated_at::text AS updated_at, c.nom AS client_nom,
               c.telephone, c.email, c.whatsapp_opt_in, c.email_opt_in,
               (acte.id IS NOT NULL) AS acte_valide,
+              acte.valide_at::text AS valide_at,
               totaux.total_usd AS paiements_usd,
               totaux.total_cdf AS paiements_cdf,
               totaux.total_eur AS paiements_eur,
@@ -1284,7 +1285,7 @@ router.get('/appareils', async (req, res, next) => {
            ? 'a.urgent DESC, a.created_at DESC'
            : section === 'removed'
              ? 'a.archived_at DESC'
-             : 'a.created_at DESC'
+             : 'COALESCE(acte.valide_at, a.updated_at, a.created_at) DESC'
        }, a.id
        LIMIT 50 OFFSET $4`;
     const requestedPage = Number(rawPage);
