@@ -252,7 +252,8 @@ test('static app includes local production CSS and the technician login', async 
     introText.indexOf('</div>\n          </div>'),
   );
   assert.equal((brandScene.match(/class="e-links-intro-bubble e-links-intro-brand-bubble/g) || []).length, 3);
-  assert.match(brandScene, /src="\/icon-192\.png"/);
+  assert.match(brandScene, /e-links-intro-wordmark">E-Links/);
+  assert.doesNotMatch(brandScene, /<img|e-links-intro-logo|icon-192\.png/);
   assert.match(
     introText,
     /<div class="e-links-intro-greeting-stage" hidden>\s*<p class="e-links-intro-greeting" aria-hidden="true"><\/p>\s*<\/div>/,
