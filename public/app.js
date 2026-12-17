@@ -2857,11 +2857,13 @@ $('#device-edit-toggle').addEventListener('click', () => {
   if (!section.classList.contains('hidden')) $('#edit-client-name').focus();
 });
 
-$('#device-edit-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!activeDeviceId || !activeDeviceVersion) return;
-  const button = event.currentTarget.querySelector('button[type="submit"]');
+async function saveDeviceDetails({ closeAfterSave = false } = {}) {
+  if (!activeDeviceId || !activeDeviceVersion) return false;
+  const form = $('#device-edit-form');
+  if (!form.reportValidity()) return false;
+  const button = form.querySelector('button[type="submit"]');
   const message = $('#device-edit-message');
+  const deviceId = activeDeviceId;
   const body = {
     nom: $('#edit-client-name').value.trim(),
     telephone: $('#edit-client-phone').value.trim(),
@@ -2884,22 +2886,31 @@ $('#device-edit-form').addEventListener('submit', async (event) => {
     }
     message.textContent = 'Enregistrement…';
     message.className = 'text-sm text-slate-600';
-    await request(`/api/appareils/${activeDeviceId}/details`, {
+    await request(`/api/appareils/${deviceId}/details`, {
       method: 'PATCH',
       body: JSON.stringify(body),
       headers: { 'X-Record-Version': activeDeviceVersion },
     });
     deviceEditDirty = false;
-    await openDevice(activeDeviceId);
-    $('#device-edit-section').classList.add('hidden');
-    await refresh();
+    if (!closeAfterSave) {
+      await openDevice(deviceId);
+      $('#device-edit-section').classList.add('hidden');
+      await refresh();
+    }
+    return true;
   } catch (error) {
     message.textContent = error.message;
     message.className = 'text-sm text-red-700';
+    return false;
   } finally {
     deviceEditSaving = false;
     button.disabled = false;
   }
+}
+
+$('#device-edit-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  await saveDeviceDetails();
 });
 
 $('#device-edit-form').addEventListener('input', () => { deviceEditDirty = true; });
@@ -3004,6 +3015,10 @@ $('#device-save-close').addEventListener('click', async (event) => {
   button.disabled = true;
   button.textContent = 'Enregistrement…';
   try {
+    if (deviceEditDirty) {
+      const saved = await saveDeviceDetails({ closeAfterSave: true });
+      if (!saved) return;
+    }
     if (!closeDevice()) return;
     await loadPageData(window.location.hash.slice(1) || 'dashboard');
   } catch (error) {

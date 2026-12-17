@@ -237,6 +237,7 @@ test('static app includes local production CSS and the technician login', async 
     scriptText.indexOf("document.addEventListener('keydown'", scriptText.indexOf("$('#device-save-close').addEventListener")),
   );
   assert.match(saveDeviceCloseHandler, /if \(!closeDevice\(\)\) return/);
+  assert.match(saveDeviceCloseHandler, /if \(deviceEditDirty\) \{\s*const saved = await saveDeviceDetails\(\{ closeAfterSave: true \}\)/);
   assert.match(saveDeviceCloseHandler, /loadPageData\(window\.location\.hash\.slice\(1\) \|\| 'dashboard'\)/);
   assert.doesNotMatch(saveDeviceCloseHandler, /showWaitingRoomOnDeposits/);
   assert.match(scriptText, /Dernier versement/);
