@@ -150,6 +150,9 @@ test('static app includes local production CSS and the technician login', async 
   assert.doesNotMatch(html, /personal-net-|Mon net estimé|Net gardé|Net avant pièces/);
   assert.match(html, /id="device-photo-before-viewer"[^>]*data-photo-viewer/);
   assert.match(html, /id="device-photo-after-viewer"[^>]*data-photo-viewer/);
+  assert.match(html, /id="intake-photo-before" type="file" accept="image\/\*" capture="environment"/);
+  assert.match(html, /id="device-photo-before" type="file" accept="image\/\*" capture="environment"/);
+  assert.match(html, /id="device-photo-after" type="file" accept="image\/\*" capture="environment"/);
   assert.match(html, /id="device-photo-before-message"/);
   assert.match(html, /id="device-photo-after-message"/);
   assert.match(html, /id="photo-lightbox"/);
